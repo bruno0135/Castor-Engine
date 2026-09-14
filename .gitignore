@@ -1,0 +1,6 @@
+﻿build/
+bin/
+out/
+.vs/
+*.user
+vcpkg_installed/
