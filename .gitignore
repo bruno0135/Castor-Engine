@@ -1,6 +1,7 @@
-﻿build/
+build/
 bin/
 out/
 .vs/
 *.user
 vcpkg_installed/
+CMakeUserPresets.json
