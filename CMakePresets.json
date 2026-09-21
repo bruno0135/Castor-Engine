@@ -3,8 +3,8 @@
   "configurePresets": [
     {
       "name": "default",
-      "displayName": "Visual Studio 2022 (Default)",
-      "generator": "Visual Studio 17 2022",
+      "displayName": "Visual Studio 2026 (Default)",
+      "generator": "Visual Studio 18 2026",
       "architecture": {
         "value": "x64",
         "strategy": "set"
@@ -12,10 +12,20 @@
       "binaryDir": "${sourceDir}/build"
     },
     {
+      "name": "vs2022",
+      "displayName": "Visual Studio 2022",
+      "generator": "Visual Studio 17 2022",
+      "architecture": {
+        "value": "x64",
+        "strategy": "set"
+      },
+      "binaryDir": "${sourceDir}/build-vs2022"
+    },
+    {
       "name": "ninja",
       "displayName": "Ninja",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build"
+      "binaryDir": "${sourceDir}/build-ninja"
     }
   ]
 }
