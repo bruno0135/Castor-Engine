@@ -1,0 +1,73 @@
+#pragma once
+
+#include "Core/Module.h"
+#include "Renderer/Framebuffer.h"
+#include "Renderer/Shader.h"
+#include "Renderer/Mesh.h"
+#include <SDL3/SDL.h>
+#include <glm/glm.hpp>
+#include <memory>
+#include <string>
+
+enum class PrimitiveType {
+    AllPrimitives = 0,
+    CubeIndexed,
+    CubeArrays,
+    Sphere,
+    Pyramid,
+    Cylinder,
+    COUNT
+};
+
+class ModuleRender : public Module {
+public:
+    ModuleRender();
+    ~ModuleRender() override;
+
+    bool Init() override;
+    UpdateStatus PreUpdate() override;
+    UpdateStatus Update() override;
+    UpdateStatus PostUpdate() override;
+    bool CleanUp() override;
+
+    SDL_GLContext GetGLContext() const { return glContext; }
+    Framebuffer* GetFramebuffer() const { return framebuffer.get(); }
+
+    // Render configuration
+    bool depthTest = true;
+    bool cullFace = false; // Desactivado por defecto para evitar descartar caras accidentales
+    bool cullBack = true; // true = GL_BACK, false = GL_FRONT
+    bool wireframe = false;
+    bool showGrid = true;
+    glm::vec4 clearColor{0.10f, 0.10f, 0.12f, 1.0f};
+
+    // Driver information
+    std::string glVendor;
+    std::string glRenderer;
+    std::string glVersion;
+    std::string glslVersion;
+
+    // Primitives and transforms
+    PrimitiveType selectedPrimitive = PrimitiveType::AllPrimitives;
+    glm::vec3 modelPosition{0.0f, 0.0f, 0.0f};
+    glm::vec3 modelRotation{0.0f, 0.0f, 0.0f};
+    glm::vec3 modelScale{1.0f, 1.0f, 1.0f};
+    bool autoRotate = false; // Desactivado por defecto para que no sobrescriba tus rotaciones
+    glm::vec3 autoRotateAxis{1.0f, 1.0f, 0.0f}; // Ejes de rotación (X, Y, Z como en la slide: glRotatef(angle, 1, 1, 0))
+    float rotationSpeed = 30.0f; // degrees per second
+
+private:
+    void InitPrimitives();
+    void RenderScene();
+
+    SDL_GLContext glContext = nullptr;
+    std::unique_ptr<Framebuffer> framebuffer;
+    std::unique_ptr<Shader> defaultShader;
+
+    std::shared_ptr<Mesh> gridMesh;
+    std::shared_ptr<Mesh> cubeIndexedMesh;
+    std::shared_ptr<Mesh> cubeArraysMesh;
+    std::shared_ptr<Mesh> sphereMesh;
+    std::shared_ptr<Mesh> pyramidMesh;
+    std::shared_ptr<Mesh> cylinderMesh;
+};

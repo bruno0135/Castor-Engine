@@ -5,3 +5,5 @@ out/
 *.user
 vcpkg_installed/
 CMakeUserPresets.json
+imgui.ini
+*.log

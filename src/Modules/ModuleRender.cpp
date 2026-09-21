@@ -1,0 +1,250 @@
+#include "ModuleRender.h"
+#include "Core/Application.h"
+#include "ModuleWindow.h"
+#include "ModuleCamera.h"
+#include "Renderer/PrimitiveLibrary.h"
+#include <glad/glad.h>
+#include <glm/gtc/matrix_transform.hpp>
+
+ModuleRender::ModuleRender() = default;
+
+ModuleRender::~ModuleRender() {
+    CleanUp();
+}
+
+bool ModuleRender::Init() {
+    LOG("Initializing OpenGL 4.6 Core with SDL3...");
+
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6);
+
+    glContext = SDL_GL_CreateContext(App->window->GetWindow());
+    if (!glContext) {
+        LOG("Failed to create OpenGL Context! SDL_Error: {}", SDL_GetError());
+        return false;
+    }
+
+    if (!gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress)) {
+        LOG("Failed to initialize GLAD library!");
+        return false;
+    }
+
+    // Retrieve Driver and Hardware Info
+    const GLubyte* vendor = glGetString(GL_VENDOR);
+    const GLubyte* renderer = glGetString(GL_RENDERER);
+    const GLubyte* version = glGetString(GL_VERSION);
+    const GLubyte* glsl = glGetString(GL_SHADING_LANGUAGE_VERSION);
+
+    glVendor = vendor ? reinterpret_cast<const char*>(vendor) : "Unknown";
+    glRenderer = renderer ? reinterpret_cast<const char*>(renderer) : "Unknown";
+    glVersion = version ? reinterpret_cast<const char*>(version) : "Unknown";
+    glslVersion = glsl ? reinterpret_cast<const char*>(glsl) : "Unknown";
+
+    LOG("================== OPENGL DRIVER INFO ==================");
+    LOG("Vendor:       {}", glVendor);
+    LOG("Renderer:     {}", glRenderer);
+    LOG("Version:      {}", glVersion);
+    LOG("GLSL Version: {}", glslVersion);
+    LOG("========================================================");
+
+    // Initial state
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE); // Desactivado por defecto
+    glCullFace(GL_BACK);
+    glFrontFace(GL_CCW);
+
+    // Create Framebuffer (FBO)
+    framebuffer = std::make_unique<Framebuffer>();
+    if (!framebuffer->Create(App->window->GetWidth(), App->window->GetHeight())) {
+        LOG("Warning: Failed to create Scene Framebuffer!");
+    }
+
+    // Load Default Shader
+    defaultShader = std::make_unique<Shader>();
+    if (!defaultShader->LoadFromSource(Shader::GetDefaultVertexShader(), Shader::GetDefaultFragmentShader())) {
+        LOG("Error: Failed to compile default shader program!");
+        return false;
+    }
+
+    // Initialize 3D Geometry Library
+    InitPrimitives();
+
+    return true;
+}
+
+void ModuleRender::InitPrimitives() {
+    LOG("Generating 3D Primitive Library (Grid, Cube, Sphere, Pyramid, Cylinder)...");
+    gridMesh        = PrimitiveLibrary::CreateGrid(25, 1.0f);
+    cubeIndexedMesh = PrimitiveLibrary::CreateCubeIndexed(1.5f);
+    cubeArraysMesh  = PrimitiveLibrary::CreateCubeArrays(1.5f);
+    sphereMesh      = PrimitiveLibrary::CreateSphere(1.0f, 32, 32);
+    pyramidMesh     = PrimitiveLibrary::CreatePyramid(1.5f, 1.8f);
+    cylinderMesh    = PrimitiveLibrary::CreateCylinder(0.8f, 1.8f, 32);
+    LOG("Primitive Library initialized successfully.");
+}
+
+UpdateStatus ModuleRender::PreUpdate() {
+    // Delta time calculation for auto-rotation
+    static uint64_t lastTicks = SDL_GetTicks();
+    uint64_t currentTicks = SDL_GetTicks();
+    float dt = (currentTicks - lastTicks) / 1000.0f;
+    lastTicks = currentTicks;
+
+    if (autoRotate) {
+        float angleDelta = rotationSpeed * dt;
+        if (autoRotateAxis.x != 0.0f) modelRotation.x += autoRotateAxis.x * angleDelta;
+        if (autoRotateAxis.y != 0.0f) modelRotation.y += autoRotateAxis.y * angleDelta;
+        if (autoRotateAxis.z != 0.0f) modelRotation.z += autoRotateAxis.z * angleDelta;
+
+        if (modelRotation.x > 360.0f) modelRotation.x -= 360.0f;
+        if (modelRotation.y > 360.0f) modelRotation.y -= 360.0f;
+        if (modelRotation.z > 360.0f) modelRotation.z -= 360.0f;
+    }
+
+    RenderScene();
+    return UPDATE_CONTINUE;
+}
+
+void ModuleRender::RenderScene() {
+    if (!framebuffer) return;
+
+    framebuffer->Bind();
+
+    // Configure OpenGL States
+    if (depthTest) {
+        glEnable(GL_DEPTH_TEST);
+    } else {
+        glDisable(GL_DEPTH_TEST);
+    }
+
+    if (cullFace) {
+        glEnable(GL_CULL_FACE);
+        glCullFace(cullBack ? GL_BACK : GL_FRONT);
+    } else {
+        glDisable(GL_CULL_FACE);
+    }
+
+    glClearColor(clearColor.r, clearColor.g, clearColor.b, clearColor.a);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    glm::mat4 view = App->camera ? App->camera->GetViewMatrix() : glm::mat4(1.0f);
+    glm::mat4 projection = App->camera ? App->camera->GetProjectionMatrix() : glm::mat4(1.0f);
+
+    defaultShader->Use();
+    defaultShader->SetMat4("view", view);
+    defaultShader->SetMat4("projection", projection);
+    defaultShader->SetBool("useVertexColor", true);
+
+    // 1. Draw 3D Grid floor
+    if (showGrid && gridMesh) {
+        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+        defaultShader->SetMat4("model_matrix", glm::mat4(1.0f));
+        gridMesh->DrawLines();
+    }
+
+    // 2. Set Polygon Mode for Primitives
+    glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
+
+    // 3. Draw Primitives
+    if (selectedPrimitive == PrimitiveType::AllPrimitives) {
+        // Draw showcase scene with all primitives on the grid
+        auto drawObject = [&](const std::shared_ptr<Mesh>& mesh, const glm::vec3& pos, const glm::vec3& rot, const glm::vec3& scl, bool useArrays = false) {
+            glm::mat4 m = glm::mat4(1.0f);
+            m = glm::translate(m, pos);
+            m = glm::rotate(m, glm::radians(rot.x), glm::vec3(1.0f, 0.0f, 0.0f));
+            m = glm::rotate(m, glm::radians(rot.y), glm::vec3(0.0f, 1.0f, 0.0f));
+            m = glm::rotate(m, glm::radians(rot.z), glm::vec3(0.0f, 0.0f, 1.0f));
+            m = glm::scale(m, scl);
+            defaultShader->SetMat4("model_matrix", m);
+            if (useArrays) mesh->DrawArrays();
+            else mesh->Draw();
+        };
+
+        // Red Cube (Arrays)
+        if (cubeArraysMesh) {
+            drawObject(cubeArraysMesh, glm::vec3(-3.0f, 0.75f, 0.0f) + modelPosition, modelRotation, modelScale, true);
+        }
+        // Cube (Indexed)
+        if (cubeIndexedMesh) {
+            drawObject(cubeIndexedMesh, glm::vec3(0.0f, 0.75f, 0.0f) + modelPosition, modelRotation, modelScale);
+        }
+        // Sphere
+        if (sphereMesh) {
+            drawObject(sphereMesh, glm::vec3(3.0f, 1.0f, 0.0f) + modelPosition, modelRotation, modelScale);
+        }
+        // Pyramid
+        if (pyramidMesh) {
+            drawObject(pyramidMesh, glm::vec3(-2.0f, 0.9f, -3.0f) + modelPosition, modelRotation, modelScale);
+        }
+        // Cylinder
+        if (cylinderMesh) {
+            drawObject(cylinderMesh, glm::vec3(2.0f, 0.9f, -3.0f) + modelPosition, modelRotation, modelScale);
+        }
+    } else {
+        // Single primitive inspection
+        glm::mat4 model = glm::mat4(1.0f);
+        model = glm::translate(model, modelPosition);
+        model = glm::rotate(model, glm::radians(modelRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
+        model = glm::rotate(model, glm::radians(modelRotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
+        model = glm::rotate(model, glm::radians(modelRotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
+        model = glm::scale(model, modelScale);
+        defaultShader->SetMat4("model_matrix", model);
+
+        switch (selectedPrimitive) {
+        case PrimitiveType::CubeIndexed:
+            if (cubeIndexedMesh) cubeIndexedMesh->DrawElements();
+            break;
+        case PrimitiveType::CubeArrays:
+            if (cubeArraysMesh) cubeArraysMesh->DrawArrays();
+            break;
+        case PrimitiveType::Sphere:
+            if (sphereMesh) sphereMesh->Draw();
+            break;
+        case PrimitiveType::Pyramid:
+            if (pyramidMesh) pyramidMesh->Draw();
+            break;
+        case PrimitiveType::Cylinder:
+            if (cylinderMesh) cylinderMesh->Draw();
+            break;
+        default:
+            break;
+        }
+    }
+
+    defaultShader->Unuse();
+
+    // Reset wireframe for ImGui rendering
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+
+    framebuffer->Unbind();
+}
+
+UpdateStatus ModuleRender::Update() {
+    return UPDATE_CONTINUE;
+}
+
+UpdateStatus ModuleRender::PostUpdate() {
+    SDL_GL_SwapWindow(App->window->GetWindow());
+    return UPDATE_CONTINUE;
+}
+
+bool ModuleRender::CleanUp() {
+    LOG("Cleaning up Render Module");
+    cubeIndexedMesh.reset();
+    cubeArraysMesh.reset();
+    sphereMesh.reset();
+    pyramidMesh.reset();
+    cylinderMesh.reset();
+    defaultShader.reset();
+    framebuffer.reset();
+
+    if (glContext) {
+        SDL_GL_DestroyContext(glContext);
+        glContext = nullptr;
+    }
+    return true;
+}

@@ -1,5 +1,24 @@
-﻿{
+{
+  "name": "castor-engine",
+  "version-string": "0.1.0",
   "dependencies": [
-    "fmt"
+    "fmt",
+    "sdl3",
+    {
+      "name": "glad",
+      "features": [
+        "loader",
+        "gl-api-latest"
+      ]
+    },
+    "glm",
+    {
+      "name": "imgui",
+      "features": [
+        "docking-experimental",
+        "opengl3-binding",
+        "sdl3-binding"
+      ]
+    }
   ]
 }
