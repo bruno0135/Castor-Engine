@@ -32,10 +32,14 @@ file(GLOB_RECURSE ENGINE_SOURCES
     "src/*.h"
 )
 
+
 add_executable(CastorEngine 
     main.cpp
     ${ENGINE_SOURCES}
 )
+
+# Show src/ folder structure in Visual Studio Solution Explorer
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src" PREFIX "Source Files\\Engine" FILES ${ENGINE_SOURCES})
 
 target_include_directories(CastorEngine PRIVATE 
     ${CMAKE_CURRENT_SOURCE_DIR}/src

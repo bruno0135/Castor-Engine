@@ -16,12 +16,13 @@ Application::Application() {
     camera = new ModuleCamera();
     editor = new ModuleEditor();
 
-    // Module execution order
+    // Module execution order:
+    // window -> input -> camera -> editor (resizes FBO) -> render (draws scene into FBO)
     modules.push_back(window);
-    modules.push_back(render);
     modules.push_back(input);
     modules.push_back(camera);
     modules.push_back(editor);
+    modules.push_back(render);
 }
 
 Application::~Application() {
@@ -35,7 +36,10 @@ Application::~Application() {
 bool Application::Init() {
     LOG("Initializing Castor Engine...");
 
-    for (Module* mod : modules) {
+    // Init order: window and render first (OpenGL context), then input, camera, editor
+    // This is different from the update order because editor->Init() needs the GL context from render
+    Module* initOrder[] = { window, render, input, camera, editor };
+    for (Module* mod : initOrder) {
         if (!mod->Init()) {
             LOG("Module initialization failed!");
             return false;

@@ -88,21 +88,27 @@ void ModuleEditor::RenderDockspace() {
     ImGui::Begin("DockSpaceParent", nullptr, windowFlags);
     ImGui::PopStyleVar(3);
 
-    ImGuiID dockspaceId = ImGui::GetID("CastorEngineDockSpace");
-    ImGui::DockSpace(dockspaceId, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_None);
-
-    // Build default layout on first run
+    static bool needLayoutReset = false;
     static bool firstLayoutSetup = true;
-    if (firstLayoutSetup) {
+
+    ImGuiID dockspaceId = ImGui::GetID("CastorEngineDockSpace");
+    ImGui::DockSpace(dockspaceId, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_PassthruCentralNode);
+
+    // Build default layout on first run or when reset requested
+    if (firstLayoutSetup || needLayoutReset) {
         firstLayoutSetup = false;
-        if (!ImGui::DockBuilderGetNode(dockspaceId)) {
+        needLayoutReset = false;
+
+        ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockspaceId);
+        // If node doesn't have splits or reset was requested, build the default dock layout
+        if (node == nullptr || node->IsEmpty() || !node->IsSplitNode()) {
             ImGui::DockBuilderRemoveNode(dockspaceId);
-            ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace);
-            ImGui::DockBuilderSetNodeSize(dockspaceId, viewport->Size);
+            ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
+            ImGui::DockBuilderSetNodeSize(dockspaceId, viewport->WorkSize);
 
             ImGuiID dockMain = dockspaceId;
-            ImGuiID dockBottom = ImGui::DockBuilderSplitNode(dockMain, ImGuiDir_Down, 0.28f, nullptr, &dockMain);
-            ImGuiID dockRight = ImGui::DockBuilderSplitNode(dockMain, ImGuiDir_Right, 0.32f, nullptr, &dockMain);
+            ImGuiID dockBottom = ImGui::DockBuilderSplitNode(dockMain, ImGuiDir_Down, 0.25f, nullptr, &dockMain);
+            ImGuiID dockRight = ImGui::DockBuilderSplitNode(dockMain, ImGuiDir_Right, 0.30f, nullptr, &dockMain);
 
             ImGui::DockBuilderDockWindow("Scene Viewport", dockMain);
             ImGui::DockBuilderDockWindow("Primitive Inspector", dockRight);
@@ -130,6 +136,15 @@ void ModuleEditor::RenderDockspace() {
             ImGui::MenuItem("Hardware & Driver Info", nullptr, &showHardware);
             ImGui::MenuItem("Primitive Inspector", nullptr, &showInspector);
             ImGui::MenuItem("Console Log", nullptr, &showConsole);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Reset Layout")) {
+                needLayoutReset = true;
+                showViewport = true;
+                showSettings = true;
+                showHardware = true;
+                showInspector = true;
+                showConsole = true;
+            }
             ImGui::EndMenu();
         }
 
@@ -148,22 +163,33 @@ void ModuleEditor::RenderDockspace() {
 
 void ModuleEditor::RenderViewportPanel() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::SetNextWindowSize(ImVec2(800, 600), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(128, 128), ImVec2(FLT_MAX, FLT_MAX));
     ImGui::Begin("Scene Viewport", &showViewport);
     ImGui::PopStyleVar();
 
     ImVec2 viewSize = ImGui::GetContentRegionAvail();
 
-    if (viewSize.x >= 64.0f && viewSize.y >= 64.0f && App->render && App->render->GetFramebuffer()) {
+    // Ensure valid minimum size
+    if (viewSize.x < 64.0f) viewSize.x = 64.0f;
+    if (viewSize.y < 64.0f) viewSize.y = 64.0f;
+
+    if (App->render && App->render->GetFramebuffer()) {
         Framebuffer* fbo = App->render->GetFramebuffer();
-        if (fbo->GetWidth() != static_cast<int>(viewSize.x) || fbo->GetHeight() != static_cast<int>(viewSize.y)) {
-            fbo->Resize(static_cast<int>(viewSize.x), static_cast<int>(viewSize.y));
+        int targetW = static_cast<int>(viewSize.x);
+        int targetH = static_cast<int>(viewSize.y);
+
+        if (fbo->GetWidth() != targetW || fbo->GetHeight() != targetH) {
+            fbo->Resize(targetW, targetH);
             if (App->camera) {
-                App->camera->SetAspectRatio(viewSize.x / viewSize.y);
+                App->camera->SetAspectRatio(static_cast<float>(targetW) / static_cast<float>(targetH));
             }
         }
 
         GLuint texId = fbo->GetTextureID();
-        ImGui::Image((ImTextureID)(intptr_t)texId, viewSize, ImVec2(0, 1), ImVec2(1, 0));
+        if (texId != 0) {
+            ImGui::Image((ImTextureID)(intptr_t)texId, viewSize, ImVec2(0, 1), ImVec2(1, 0));
+        }
 
         // Camera interaction on viewport
         if (ImGui::IsItemHovered() && App->camera && App->input) {
@@ -355,6 +381,9 @@ UpdateStatus ModuleEditor::PostUpdate() {
     glClear(GL_COLOR_BUFFER_BIT);
 
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+    // Swap AFTER ImGui has drawn everything
+    SDL_GL_SwapWindow(App->window->GetWindow());
     return UPDATE_CONTINUE;
 }
 

@@ -105,7 +105,7 @@ UpdateStatus ModuleRender::PreUpdate() {
         if (modelRotation.z > 360.0f) modelRotation.z -= 360.0f;
     }
 
-    RenderScene();
+    // Scene rendering moved to Update() so it happens after FBO resize
     return UPDATE_CONTINUE;
 }
 
@@ -224,11 +224,13 @@ void ModuleRender::RenderScene() {
 }
 
 UpdateStatus ModuleRender::Update() {
+    // Render the 3D scene into the FBO (after editor has resized it if needed)
+    RenderScene();
     return UPDATE_CONTINUE;
 }
 
 UpdateStatus ModuleRender::PostUpdate() {
-    SDL_GL_SwapWindow(App->window->GetWindow());
+    // SwapWindow is handled by ModuleEditor::PostUpdate after ImGui renders
     return UPDATE_CONTINUE;
 }
 
