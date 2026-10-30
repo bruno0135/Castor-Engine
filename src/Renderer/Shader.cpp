@@ -148,13 +148,17 @@ out vec4 FragColor;
 
 uniform vec4 customColor;
 uniform bool useVertexColor;
+uniform bool useTexture;
+uniform sampler2D diffuseTexture;
 
 void main()
 {
-    if (useVertexColor) {
-        FragColor = vec4(ourColor, 1.0f);
+    vec4 baseColor = useVertexColor ? vec4(ourColor, 1.0f) : customColor;
+    if (useTexture) {
+        vec4 texColor = texture(diffuseTexture, TexCoord);
+        FragColor = texColor;
     } else {
-        FragColor = customColor;
+        FragColor = baseColor;
     }
 }
 )";

@@ -5,11 +5,14 @@
 #include "ModuleCamera.h"
 #include "ModuleInput.h"
 #include "ModuleModelLoader.h"
+#include "Renderer/Texture.h"
+#include "Renderer/TextureLoader.h"
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_opengl3.h>
 #include <glad/glad.h>
 #include <imgui_internal.h>
 #include <SDL3/SDL.h>
+#include <filesystem>
 
 ModuleEditor::ModuleEditor() = default;
 
@@ -27,17 +30,102 @@ bool ModuleEditor::Init() {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
-    // Setup style
-    ImGui::StyleColorsDark();
+    // High-DPI crisp vector font configuration (Segoe UI 17px)
+    ImFontConfig fontConfig;
+    fontConfig.OversampleH = 3;
+    fontConfig.OversampleV = 2;
+    fontConfig.PixelSnapH = true;
 
-    // Custom styling for a polished modern engine look
+    const char* fontCandidates[] = {
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+        "C:\\Windows\\Fonts\\arial.ttf",
+        "C:\\Windows\\Fonts\\tahoma.ttf"
+    };
+
+    bool fontLoaded = false;
+    for (const char* fontPath : fontCandidates) {
+        if (std::filesystem::exists(fontPath)) {
+            io.Fonts->AddFontFromFileTTF(fontPath, 17.0f, &fontConfig);
+            fontLoaded = true;
+            LOG("[Editor] Loaded high-DPI UI font: '{}' (17px)", fontPath);
+            break;
+        }
+    }
+    if (!fontLoaded) {
+        io.Fonts->AddFontDefault();
+        LOG("[Editor] Using default bitmap font");
+    }
+
+    // Modern Engine Style (Dark Slate Palette with crisp borders and rounded tabs)
     ImGuiStyle& style = ImGui::GetStyle();
-    style.WindowRounding = 5.0f;
-    style.FrameRounding = 4.0f;
-    style.PopupRounding = 4.0f;
-    style.GrabRounding = 4.0f;
-    style.TabRounding = 4.0f;
-    style.FrameBorderSize = 1.0f;
+    style.WindowRounding    = 6.0f;
+    style.ChildRounding     = 5.0f;
+    style.FrameRounding     = 4.0f;
+    style.PopupRounding     = 5.0f;
+    style.ScrollbarRounding = 6.0f;
+    style.GrabRounding      = 4.0f;
+    style.TabRounding       = 5.0f;
+
+    style.WindowPadding     = ImVec2(10.0f, 10.0f);
+    style.FramePadding      = ImVec2(8.0f, 5.0f);
+    style.ItemSpacing       = ImVec2(8.0f, 6.0f);
+    style.ItemInnerSpacing  = ImVec2(6.0f, 4.0f);
+    style.IndentSpacing     = 20.0f;
+    style.ScrollbarSize     = 14.0f;
+    style.GrabMinSize       = 12.0f;
+
+    style.WindowBorderSize  = 1.0f;
+    style.ChildBorderSize   = 1.0f;
+    style.PopupBorderSize   = 1.0f;
+    style.FrameBorderSize   = 1.0f;
+    style.TabBorderSize     = 1.0f;
+
+    ImVec4* colors = style.Colors;
+    colors[ImGuiCol_Text]                  = ImVec4(0.92f, 0.93f, 0.95f, 1.00f);
+    colors[ImGuiCol_TextDisabled]          = ImVec4(0.50f, 0.52f, 0.58f, 1.00f);
+    colors[ImGuiCol_WindowBg]              = ImVec4(0.12f, 0.12f, 0.15f, 1.00f);
+    colors[ImGuiCol_ChildBg]               = ImVec4(0.14f, 0.14f, 0.18f, 1.00f);
+    colors[ImGuiCol_PopupBg]               = ImVec4(0.13f, 0.13f, 0.16f, 0.98f);
+    colors[ImGuiCol_Border]                = ImVec4(0.24f, 0.25f, 0.32f, 0.80f);
+    colors[ImGuiCol_BorderShadow]          = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
+    colors[ImGuiCol_FrameBg]               = ImVec4(0.18f, 0.19f, 0.25f, 1.00f);
+    colors[ImGuiCol_FrameBgHovered]        = ImVec4(0.26f, 0.28f, 0.36f, 1.00f);
+    colors[ImGuiCol_FrameBgActive]         = ImVec4(0.32f, 0.35f, 0.46f, 1.00f);
+    colors[ImGuiCol_TitleBg]               = ImVec4(0.10f, 0.10f, 0.13f, 1.00f);
+    colors[ImGuiCol_TitleBgActive]         = ImVec4(0.16f, 0.18f, 0.25f, 1.00f);
+    colors[ImGuiCol_TitleBgCollapsed]      = ImVec4(0.08f, 0.08f, 0.10f, 0.85f);
+    colors[ImGuiCol_MenuBarBg]             = ImVec4(0.13f, 0.14f, 0.18f, 1.00f);
+    colors[ImGuiCol_ScrollbarBg]           = ImVec4(0.10f, 0.10f, 0.13f, 0.60f);
+    colors[ImGuiCol_ScrollbarGrab]         = ImVec4(0.26f, 0.28f, 0.36f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabHovered]  = ImVec4(0.34f, 0.37f, 0.48f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabActive]   = ImVec4(0.42f, 0.46f, 0.60f, 1.00f);
+    colors[ImGuiCol_CheckMark]             = ImVec4(0.38f, 0.65f, 0.98f, 1.00f);
+    colors[ImGuiCol_SliderGrab]            = ImVec4(0.38f, 0.65f, 0.98f, 1.00f);
+    colors[ImGuiCol_SliderGrabActive]      = ImVec4(0.50f, 0.75f, 1.00f, 1.00f);
+    colors[ImGuiCol_Button]                = ImVec4(0.22f, 0.25f, 0.34f, 1.00f);
+    colors[ImGuiCol_ButtonHovered]         = ImVec4(0.30f, 0.34f, 0.46f, 1.00f);
+    colors[ImGuiCol_ButtonActive]          = ImVec4(0.38f, 0.44f, 0.60f, 1.00f);
+    colors[ImGuiCol_Header]                = ImVec4(0.20f, 0.23f, 0.32f, 1.00f);
+    colors[ImGuiCol_HeaderHovered]         = ImVec4(0.28f, 0.33f, 0.45f, 1.00f);
+    colors[ImGuiCol_HeaderActive]          = ImVec4(0.35f, 0.42f, 0.56f, 1.00f);
+    colors[ImGuiCol_Separator]             = ImVec4(0.24f, 0.26f, 0.33f, 1.00f);
+    colors[ImGuiCol_SeparatorHovered]      = ImVec4(0.38f, 0.65f, 0.98f, 0.78f);
+    colors[ImGuiCol_SeparatorActive]       = ImVec4(0.38f, 0.65f, 0.98f, 1.00f);
+    colors[ImGuiCol_ResizeGrip]            = ImVec4(0.26f, 0.28f, 0.36f, 0.50f);
+    colors[ImGuiCol_ResizeGripHovered]     = ImVec4(0.38f, 0.65f, 0.98f, 0.67f);
+    colors[ImGuiCol_ResizeGripActive]      = ImVec4(0.38f, 0.65f, 0.98f, 0.95f);
+    colors[ImGuiCol_Tab]                   = ImVec4(0.16f, 0.18f, 0.24f, 1.00f);
+    colors[ImGuiCol_TabHovered]            = ImVec4(0.30f, 0.35f, 0.50f, 1.00f);
+    colors[ImGuiCol_TabActive]             = ImVec4(0.24f, 0.42f, 0.72f, 1.00f);
+    colors[ImGuiCol_TabUnfocused]          = ImVec4(0.12f, 0.13f, 0.17f, 1.00f);
+    colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(0.18f, 0.22f, 0.32f, 1.00f);
+    colors[ImGuiCol_DockingPreview]        = ImVec4(0.38f, 0.65f, 0.98f, 0.40f);
+    colors[ImGuiCol_DockingEmptyBg]        = ImVec4(0.08f, 0.08f, 0.10f, 1.00f);
+    colors[ImGuiCol_PlotLines]             = ImVec4(0.38f, 0.65f, 0.98f, 1.00f);
+    colors[ImGuiCol_PlotLinesHovered]      = ImVec4(1.00f, 0.43f, 0.35f, 1.00f);
+    colors[ImGuiCol_PlotHistogram]         = ImVec4(0.38f, 0.65f, 0.98f, 1.00f);
+    colors[ImGuiCol_PlotHistogramHovered]  = ImVec4(1.00f, 0.60f, 0.00f, 1.00f);
+    colors[ImGuiCol_TextSelectedBg]        = ImVec4(0.24f, 0.42f, 0.72f, 0.50f);
 
     if (!ImGui_ImplSDL3_InitForOpenGL(App->window->GetWindow(), App->render->GetGLContext())) {
         LOG("Error: Failed to initialize ImGui SDL3 backend!");
@@ -101,7 +189,6 @@ void ModuleEditor::RenderDockspace() {
         needLayoutReset = false;
 
         ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockspaceId);
-        // If node doesn't have splits or reset was requested, build the default dock layout
         if (node == nullptr || node->IsEmpty() || !node->IsSplitNode()) {
             ImGui::DockBuilderRemoveNode(dockspaceId);
             ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
@@ -171,7 +258,6 @@ void ModuleEditor::RenderViewportPanel() {
 
     ImVec2 viewSize = ImGui::GetContentRegionAvail();
 
-    // Ensure valid minimum size
     if (viewSize.x < 64.0f) viewSize.x = 64.0f;
     if (viewSize.y < 64.0f) viewSize.y = 64.0f;
 
@@ -219,13 +305,11 @@ void ModuleEditor::RenderSettingsPanel() {
         ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "OpenGL State Control");
         ImGui::Separator();
 
-        // Depth test checkbox
         ImGui::Checkbox("GL_DEPTH_TEST", &App->render->depthTest);
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("Enables depth comparisons and updates to the depth buffer.");
         }
 
-        // Cull face checkbox & options
         ImGui::Checkbox("GL_CULL_FACE", &App->render->cullFace);
         if (App->render->cullFace) {
             ImGui::Indent();
@@ -238,7 +322,6 @@ void ModuleEditor::RenderSettingsPanel() {
         ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "Rasterization Mode");
         ImGui::Separator();
 
-        // Wireframe toggle
         ImGui::Checkbox("Wireframe Mode (glPolygonMode)", &App->render->wireframe);
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("Switches between GL_FILL (solid faces) and GL_LINE (wireframe edges).");
@@ -248,7 +331,6 @@ void ModuleEditor::RenderSettingsPanel() {
         ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "Background Color");
         ImGui::Separator();
 
-        // Clear color picker
         ImGui::ColorEdit4("Clear Color", &App->render->clearColor.x);
     }
 
@@ -297,90 +379,227 @@ void ModuleEditor::RenderHardwarePanel() {
 void ModuleEditor::RenderInspectorPanel() {
     ImGui::Begin("Primitive Inspector", &showInspector);
 
-    if (App->render) {
-        ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "3D Geometry Library");
-        ImGui::Separator();
+    if (App->render && ImGui::BeginTabBar("InspectorTabBar", ImGuiTabBarFlags_None)) {
+        // ================= TAB 1: 3D PRIMITIVES & TRANSFORM =================
+        if (ImGui::BeginTabItem("3D Primitives")) {
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "Geometry Library");
+            ImGui::Separator();
 
-        const char* primitiveNames[] = {
-            "All Primitives (Showcase Scene)",
-            "Cube (Indexed - 8 Vertices)",
-            "Cube (Arrays - 36 Vertices)",
-            "Sphere (UV Sphere)",
-            "Pyramid (Square Base)",
-            "Cylinder",
-            "Imported Model (Assimp)"
-        };
+            const char* primitiveNames[] = {
+                "All Primitives (Showcase Scene)",
+                "Cube (Indexed - 8 Vertices)",
+                "Cube (Arrays - 36 Vertices)",
+                "Sphere (UV Sphere)",
+                "Pyramid (Square Base)",
+                "Cylinder",
+                "Imported Model (Assimp)"
+            };
 
-        int currentPrim = static_cast<int>(App->render->selectedPrimitive);
-        if (ImGui::Combo("Select Shape", &currentPrim, primitiveNames, IM_ARRAYSIZE(primitiveNames))) {
-            App->render->selectedPrimitive = static_cast<PrimitiveType>(currentPrim);
+            int currentPrim = static_cast<int>(App->render->selectedPrimitive);
+            if (ImGui::Combo("Select Shape", &currentPrim, primitiveNames, IM_ARRAYSIZE(primitiveNames))) {
+                App->render->selectedPrimitive = static_cast<PrimitiveType>(currentPrim);
+            }
+
+            ImGui::Checkbox("Show 3D Grid & Axes", &App->render->showGrid);
+
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "Model Transform (GLM)");
+            ImGui::Separator();
+
+            ImGui::DragFloat3("Position", &App->render->modelPosition.x, 0.05f);
+            ImGui::DragFloat3("Rotation (X, Y, Z)", &App->render->modelRotation.x, 1.0f, -360.0f, 360.0f);
+            ImGui::DragFloat3("Scale", &App->render->modelScale.x, 0.05f, 0.01f, 10.0f);
+
+            if (ImGui::Button("Reset Transform")) {
+                App->render->modelPosition = glm::vec3(0.0f);
+                App->render->modelRotation = glm::vec3(0.0f);
+                App->render->modelScale = glm::vec3(1.0f);
+            }
+
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "Auto-Rotation");
+            ImGui::Separator();
+
+            ImGui::Checkbox("Auto-Rotate Model", &App->render->autoRotate);
+            if (App->render->autoRotate) {
+                ImGui::SliderFloat("Speed", &App->render->rotationSpeed, 5.0f, 180.0f, "%.1f deg/s");
+                ImGui::DragFloat3("Rotate Axis (X, Y, Z)", &App->render->autoRotateAxis.x, 0.1f, -1.0f, 1.0f);
+                if (ImGui::Button("Axis: X (Pitch)")) App->render->autoRotateAxis = glm::vec3(1.0f, 0.0f, 0.0f);
+                ImGui::SameLine();
+                if (ImGui::Button("Axis: Y (Yaw)")) App->render->autoRotateAxis = glm::vec3(0.0f, 1.0f, 0.0f);
+                ImGui::SameLine();
+                if (ImGui::Button("Axis: Z (Roll)")) App->render->autoRotateAxis = glm::vec3(0.0f, 0.0f, 1.0f);
+                ImGui::SameLine();
+                if (ImGui::Button("Axis: X+Y (Diag)")) App->render->autoRotateAxis = glm::vec3(1.0f, 1.0f, 0.0f);
+            }
+
+            ImGui::EndTabItem();
         }
 
-        ImGui::Checkbox("Show 3D Grid & Axes", &App->render->showGrid);
+        // ================= TAB 2: ASSIMP 3D MODEL LOADER =================
+        if (ImGui::BeginTabItem("Assimp Model")) {
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Assimp Model Importer");
+            ImGui::Separator();
 
-        ImGui::Spacing();
-        ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "Model Transform (GLM)");
-        ImGui::Separator();
+            if (App->modelLoader && App->modelLoader->GetCurrentModel()) {
+                const auto& model = App->modelLoader->GetCurrentModel();
+                ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "[Modelo Activo] %s", model->name.c_str());
+                ImGui::Text("Ruta: %s", model->filePath.c_str());
 
-        ImGui::DragFloat3("Position", &App->render->modelPosition.x, 0.05f);
-        ImGui::DragFloat3("Rotation (X, Y, Z)", &App->render->modelRotation.x, 1.0f, -360.0f, 360.0f);
-        ImGui::DragFloat3("Scale", &App->render->modelScale.x, 0.05f, 0.01f, 10.0f);
+                ImGui::Separator();
+                ImGui::BulletText("Meshes:   %zu", model->meshes.size());
+                ImGui::BulletText("Vertices: %zu", model->totalVertices);
+                ImGui::BulletText("Faces:    %zu", model->totalFaces);
+                ImGui::BulletText("Indices:  %zu", model->totalIndices);
 
-        ImGui::Spacing();
-        ImGui::Checkbox("Auto-Rotate Model", &App->render->autoRotate);
-        if (App->render->autoRotate) {
-            ImGui::SliderFloat("Speed", &App->render->rotationSpeed, 5.0f, 180.0f, "%.1f deg/s");
-            ImGui::DragFloat3("Rotate Axis (X, Y, Z)", &App->render->autoRotateAxis.x, 0.1f, -1.0f, 1.0f);
-            if (ImGui::Button("Axis: X (Pitch)")) App->render->autoRotateAxis = glm::vec3(1.0f, 0.0f, 0.0f);
-            ImGui::SameLine();
-            if (ImGui::Button("Axis: Y (Yaw)")) App->render->autoRotateAxis = glm::vec3(0.0f, 1.0f, 0.0f);
-            ImGui::SameLine();
-            if (ImGui::Button("Axis: Z (Roll)")) App->render->autoRotateAxis = glm::vec3(0.0f, 0.0f, 1.0f);
-            ImGui::SameLine();
-            if (ImGui::Button("Axis: X+Y (Diagonal)")) App->render->autoRotateAxis = glm::vec3(1.0f, 1.0f, 0.0f);
-        }
+                ImGui::Spacing();
+                if (ImGui::TreeNode("Model Meshes Hierarchy")) {
+                    for (size_t i = 0; i < model->meshes.size(); ++i) {
+                        const auto& m = model->meshes[i];
+                        if (m) {
+                            ImGui::BulletText("[%zu] %s: %zu verts, %zu faces",
+                                              i, m->GetName().c_str(), m->GetVertexCount(), m->GetFaceCount());
+                        }
+                    }
+                    ImGui::TreePop();
+                }
+            } else {
+                ImGui::TextDisabled("(Ningun modelo 3D cargado)");
+                ImGui::Spacing();
+                ImGui::TextWrapped("Tip: Arrastra y suelta (Drag & Drop) cualquier archivo .FBX u .OBJ directamente dentro de la ventana para cargarlo.");
+            }
 
-        if (ImGui::Button("Reset Transform")) {
-            App->render->modelPosition = glm::vec3(0.0f);
-            App->render->modelRotation = glm::vec3(0.0f);
-            App->render->modelScale = glm::vec3(1.0f);
-        }
-
-        ImGui::Spacing();
-        ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "Assimp 3D Model Loader");
-        ImGui::Separator();
-
-        static char modelPathBuf[260] = "Assets/BakerHouse.fbx";
-        ImGui::InputText("Model File", modelPathBuf, sizeof(modelPathBuf));
-        if (ImGui::Button("Load Model into Scene")) {
-            if (App->modelLoader) {
-                if (App->modelLoader->LoadModel(modelPathBuf)) {
+            ImGui::Spacing();
+            if (ImGui::Button("Cargar test_cube.obj de prueba")) {
+                if (App->modelLoader && App->modelLoader->LoadModel("Assets/test_cube.obj")) {
                     App->render->selectedPrimitive = PrimitiveType::ImportedModel;
                 }
             }
+
+            ImGui::EndTabItem();
         }
 
-        if (App->modelLoader && App->modelLoader->GetCurrentModel()) {
-            const auto& model = App->modelLoader->GetCurrentModel();
-            ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "Active: %s", model->name.c_str());
-            ImGui::BulletText("Meshes:   %zu", model->meshes.size());
-            ImGui::BulletText("Vertices: %zu", model->totalVertices);
-            ImGui::BulletText("Faces:    %zu", model->totalFaces);
-            ImGui::BulletText("Indices:  %zu", model->totalIndices);
+        // ================= TAB 3: TEXTURE & MATERIAL (DEVIL) =================
+        if (ImGui::BeginTabItem("Texture & Material")) {
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "Componente Textura");
+            ImGui::Separator();
 
-            if (ImGui::TreeNode("Model Meshes Hierarchy")) {
-                for (size_t i = 0; i < model->meshes.size(); ++i) {
-                    const auto& m = model->meshes[i];
-                    if (m) {
-                        ImGui::BulletText("[%zu] %s: %zu verts, %zu faces",
-                                          i, m->GetName().c_str(), m->GetVertexCount(), m->GetFaceCount());
-                    }
-                }
-                ImGui::TreePop();
+            // Toggle Textures globally
+            ImGui::Checkbox("Habilitar Texturas en la Escena", &App->render->textureEnabled);
+
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Aplicar Textura A (Objeto Destino):");
+            const char* targetNames[] = {
+                "Todos los Objetos de la Escena (All Objects)",
+                "Cubo (Indexado)",
+                "Cubo (Arrays)",
+                "Esfera (UV Sphere)",
+                "Piramide (Pyramid)",
+                "Cilindro (Cylinder)",
+                "Modelo Importado (FBX/OBJ)"
+            };
+            int curTarget = static_cast<int>(App->render->textureTarget);
+            if (ImGui::Combo("Objeto Destino##TargetCombo", &curTarget, targetNames, IM_ARRAYSIZE(targetNames))) {
+                App->render->textureTarget = static_cast<ModuleRender::TextureTarget>(curTarget);
             }
-        } else {
-            ImGui::TextDisabled("(No model loaded yet)");
+
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Modo de Textura:");
+
+            int currentMode = static_cast<int>(App->render->textureMode);
+            if (ImGui::RadioButton("Textura Difusa (Imagen)", &currentMode, static_cast<int>(ModuleRender::TextureMode::DiffuseTexture))) {
+                App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
+            }
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Damero (Checkerboard)", &currentMode, static_cast<int>(ModuleRender::TextureMode::Checkerboard))) {
+                App->render->textureMode = ModuleRender::TextureMode::Checkerboard;
+            }
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Sin Textura", &currentMode, static_cast<int>(ModuleRender::TextureMode::None))) {
+                App->render->textureMode = ModuleRender::TextureMode::None;
+            }
+
+            // Quick toggle button for checkerboard (Requisito PDF)
+            if (ImGui::Button("Activar Textura de Damero (Checkerboard)")) {
+                App->render->textureMode = ModuleRender::TextureMode::Checkerboard;
+                App->render->textureEnabled = true;
+            }
+
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Informacion de la Textura (Componente):");
+            ImGui::Separator();
+
+            // Determine texture to preview
+            std::shared_ptr<Texture> previewTex = nullptr;
+            if (App->render->textureMode == ModuleRender::TextureMode::Checkerboard) {
+                previewTex = TextureLoader::GetCheckerboardTexture();
+            } else if (App->render->activeTexture && App->render->activeTexture->IsValid()) {
+                previewTex = App->render->activeTexture;
+            }
+
+            if (previewTex && previewTex->IsValid()) {
+                ImGui::BulletText("Path:       %s", previewTex->GetPath().c_str());
+                ImGui::BulletText("Tamano:     %d x %d px (%s, %d bpp)",
+                                  previewTex->GetWidth(), previewTex->GetHeight(),
+                                  previewTex->GetFormat().c_str(), previewTex->GetBpp());
+                ImGui::BulletText("GL Tex ID:  %u", previewTex->GetID());
+
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Previsualizacion:");
+
+                // Thumbnail image preview with aspect ratio preservation
+                float maxThumbSize = 160.0f;
+                float aspect = (float)previewTex->GetWidth() / (float)(previewTex->GetHeight() > 0 ? previewTex->GetHeight() : 1);
+                ImVec2 thumbSize(maxThumbSize, maxThumbSize / (aspect > 0.0f ? aspect : 1.0f));
+                if (aspect > 1.0f) {
+                    thumbSize = ImVec2(maxThumbSize, maxThumbSize / aspect);
+                } else {
+                    thumbSize = ImVec2(maxThumbSize * aspect, maxThumbSize);
+                }
+
+                ImGui::Image((ImTextureID)(intptr_t)previewTex->GetID(), thumbSize, ImVec2(0, 0), ImVec2(1, 1),
+                             ImVec4(1, 1, 1, 1), ImVec4(0.35f, 0.75f, 1.0f, 0.6f));
+            } else {
+                ImGui::TextDisabled("(No hay textura difusa activa)");
+            }
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "Como aplicar una textura:");
+            ImGui::TextWrapped("Arrastra y suelta (Drag & Drop) cualquier archivo .PNG, .DDS o .TGA directamente sobre la ventana para aplicarlo.");
+
+            ImGui::EndTabItem();
         }
+
+        // ================= TAB 4: RENDER & SHADING SETTINGS =================
+        if (ImGui::BeginTabItem("Settings")) {
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "OpenGL State Control");
+            ImGui::Separator();
+
+            ImGui::Checkbox("GL_DEPTH_TEST", &App->render->depthTest);
+            ImGui::Checkbox("GL_CULL_FACE", &App->render->cullFace);
+            if (App->render->cullFace) {
+                ImGui::Indent();
+                ImGui::RadioButton("Cull Back Face (GL_BACK)", (int*)&App->render->cullBack, 1);
+                ImGui::RadioButton("Cull Front Face (GL_FRONT)", (int*)&App->render->cullBack, 0);
+                ImGui::Unindent();
+            }
+
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "Rasterization & Color");
+            ImGui::Separator();
+
+            ImGui::Checkbox("Wireframe Mode (glPolygonMode)", &App->render->wireframe);
+            ImGui::ColorEdit4("Clear Color", &App->render->clearColor.x);
+
+            ImGui::EndTabItem();
+        }
+
+        ImGui::EndTabBar();
     }
 
     ImGui::End();

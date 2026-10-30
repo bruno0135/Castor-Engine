@@ -1,10 +1,11 @@
 #include "ModuleModelLoader.h"
+#include "Core/Application.h"
+#include "Modules/ModuleRender.h"
+#include "Renderer/TextureLoader.h"
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
 #include <assimp/version.h>
-#include <IL/il.h>
-#include <IL/ilu.h>
 #include <chrono>
 #include <filesystem>
 
@@ -21,17 +22,11 @@ bool ModuleModelLoader::Init() {
     assimpVersion = fmt::format("{}.{}.{}", aiGetVersionMajor(), aiGetVersionMinor(), aiGetVersionRevision());
     LOG("[Assimp] Open Asset Import Library initialized successfully (Version: {})", assimpVersion);
 
-    // 2. DevIL Initialization & Version Logging
-    ilInit();
-    iluInit();
-    ILenum ilErr = ilGetError();
-    if (ilErr != IL_NO_ERROR) {
-        LOG("[DevIL Error] Failed to initialize DevIL: {}", reinterpret_cast<const char*>(iluErrorString(ilErr)));
-        devilVersion = "Error";
+    // 2. DevIL Initialization via TextureLoader
+    if (TextureLoader::Init()) {
+        devilVersion = TextureLoader::GetDevILVersion();
     } else {
-        ILint ver = ilGetInteger(IL_VERSION_NUM);
-        devilVersion = fmt::format("{}.{}.{}", ver / 100, (ver % 100) / 10, ver % 10);
-        LOG("[DevIL] Developer's Image Library initialized successfully (Version: {})", devilVersion);
+        devilVersion = "Error";
     }
 
     LOG("====================================================================");
@@ -113,6 +108,57 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
 
     currentModel = model;
     loadedModels.push_back(model);
+
+    // Auto-detect and load diffuse texture for model if available
+    if (App && App->render) {
+        bool textureLoaded = false;
+
+        // 1. Check embedded / referenced material diffuse texture
+        for (unsigned int m = 0; m < scene->mNumMaterials; ++m) {
+            aiString texPath;
+            if (scene->mMaterials[m]->GetTexture(aiTextureType_DIFFUSE, 0, &texPath) == AI_SUCCESS) {
+                std::filesystem::path fullPath = std::filesystem::path(model->directory) / texPath.C_Str();
+                if (std::filesystem::exists(fullPath)) {
+                    auto tex = TextureLoader::LoadTexture(fullPath.string());
+                    if (tex) {
+                        App->render->activeTexture = tex;
+                        App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
+                        App->render->textureEnabled = true;
+                        textureLoaded = true;
+                        LOG("[Assimp] Loaded diffuse texture from material: '{}'", fullPath.string());
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback: Search directory for common matching texture names (e.g. Baker_house.png)
+        if (!textureLoaded) {
+            const std::vector<std::string> candidates = {
+                (std::filesystem::path(model->directory) / (model->name + ".png")).string(),
+                (std::filesystem::path(model->directory) / (model->name + ".dds")).string(),
+                (std::filesystem::path(model->directory) / (model->name + ".tga")).string(),
+                (std::filesystem::path(model->directory) / "Baker_house.png").string(),
+                (std::filesystem::path(model->directory) / "baker_house.png").string(),
+                "Assets/Baker_house.png",
+                "Assets/BakerHouse.png",
+                "Resources/Baker_house.png"
+            };
+
+            for (const auto& candidate : candidates) {
+                if (std::filesystem::exists(candidate)) {
+                    auto tex = TextureLoader::LoadTexture(candidate);
+                    if (tex) {
+                        App->render->activeTexture = tex;
+                        App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
+                        App->render->textureEnabled = true;
+                        LOG("[Assimp] Auto-associated texture file: '{}'", candidate);
+                        break;
+                    }
+                }
+            }
+        }
+    }
 
     LOG("[Assimp] Model '{}' loaded successfully in {:.2f} ms!", model->name, elapsedMs);
     LOG("  -> Meshes:   {}", model->meshes.size());
@@ -224,6 +270,6 @@ void ModuleModelLoader::ClearModels() {
 bool ModuleModelLoader::CleanUp() {
     LOG("Shutting down Model Loader & DevIL...");
     ClearModels();
-    ilShutDown();
+    TextureLoader::CleanUp();
     return true;
 }

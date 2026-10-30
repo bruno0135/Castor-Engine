@@ -34,7 +34,6 @@ file(GLOB_RECURSE ENGINE_SOURCES
     "src/*.h"
 )
 
-
 add_executable(CastorEngine 
     main.cpp
     ${ENGINE_SOURCES}

@@ -3,6 +3,7 @@
 #include "ModuleWindow.h"
 #include "ModuleModelLoader.h"
 #include "ModuleRender.h"
+#include "Renderer/TextureLoader.h"
 #include <SDL3/SDL.h>
 #include <imgui_impl_sdl3.h>
 #include <filesystem>
@@ -72,6 +73,13 @@ UpdateStatus ModuleInput::PreUpdate() {
                     }
                 } else if (ext == ".png" || ext == ".dds" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp") {
                     LOG("[Drag & Drop] Detected texture file: '{}'", filePath);
+                    auto tex = TextureLoader::LoadTexture(filePath);
+                    if (tex && App->render) {
+                        App->render->activeTexture = tex;
+                        App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
+                        App->render->textureEnabled = true;
+                        LOG("[Drag & Drop] Applied texture '{}' to active scene object!", p.filename().string());
+                    }
                 } else {
                     LOG("[Drag & Drop Warning] Unsupported file type: '{}'", ext);
                 }

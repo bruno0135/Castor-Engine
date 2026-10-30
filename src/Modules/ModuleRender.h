@@ -48,6 +48,28 @@ public:
     std::string glVersion;
     std::string glslVersion;
 
+    // Texture configuration
+    enum class TextureMode {
+        DiffuseTexture = 0,
+        Checkerboard,
+        None
+    };
+
+    enum class TextureTarget {
+        AllObjects = 0,
+        CubeIndexed,
+        CubeArrays,
+        Sphere,
+        Pyramid,
+        Cylinder,
+        ImportedModel
+    };
+
+    TextureMode textureMode = TextureMode::DiffuseTexture;
+    TextureTarget textureTarget = TextureTarget::AllObjects;
+    std::shared_ptr<class Texture> activeTexture = nullptr;
+    bool textureEnabled = true;
+
     // Primitives and transforms
     PrimitiveType selectedPrimitive = PrimitiveType::AllPrimitives;
     glm::vec3 modelPosition{0.0f, 0.0f, 0.0f};
