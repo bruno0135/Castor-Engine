@@ -1,0 +1,229 @@
+#include "ModuleModelLoader.h"
+#include <assimp/Importer.hpp>
+#include <assimp/scene.h>
+#include <assimp/postprocess.h>
+#include <assimp/version.h>
+#include <IL/il.h>
+#include <IL/ilu.h>
+#include <chrono>
+#include <filesystem>
+
+ModuleModelLoader::ModuleModelLoader() = default;
+
+ModuleModelLoader::~ModuleModelLoader() {
+    CleanUp();
+}
+
+bool ModuleModelLoader::Init() {
+    LOG("================ INITIALIZING 3D & IMAGE LIBRARIES ================");
+
+    // 1. Assimp Initialization & Version Logging
+    assimpVersion = fmt::format("{}.{}.{}", aiGetVersionMajor(), aiGetVersionMinor(), aiGetVersionRevision());
+    LOG("[Assimp] Open Asset Import Library initialized successfully (Version: {})", assimpVersion);
+
+    // 2. DevIL Initialization & Version Logging
+    ilInit();
+    iluInit();
+    ILenum ilErr = ilGetError();
+    if (ilErr != IL_NO_ERROR) {
+        LOG("[DevIL Error] Failed to initialize DevIL: {}", reinterpret_cast<const char*>(iluErrorString(ilErr)));
+        devilVersion = "Error";
+    } else {
+        ILint ver = ilGetInteger(IL_VERSION_NUM);
+        devilVersion = fmt::format("{}.{}.{}", ver / 100, (ver % 100) / 10, ver % 10);
+        LOG("[DevIL] Developer's Image Library initialized successfully (Version: {})", devilVersion);
+    }
+
+    LOG("====================================================================");
+
+    // Auto-load BakerHouse or fallback test model if available
+    const std::vector<std::string> defaultPaths = {
+        "Assets/BakerHouse.fbx",
+        "Assets/baker_house.fbx",
+        "Resources/BakerHouse.fbx",
+        "Resources/baker_house.fbx",
+        "Assets/test_cube.obj"
+    };
+
+    for (const auto& path : defaultPaths) {
+        if (std::filesystem::exists(path)) {
+            LOG("[Assimp] Auto-loading startup model: '{}'", path);
+            LoadModel(path);
+            break;
+        }
+    }
+
+    return true;
+}
+
+bool ModuleModelLoader::LoadModel(const std::string& filePath) {
+    auto startTime = std::chrono::high_resolution_clock::now();
+
+    LOG("----------------------------------------------------------------");
+    LOG("[Assimp] Importing 3D Model: '{}'...", filePath);
+
+    if (!std::filesystem::exists(filePath)) {
+        LOG("[Assimp Error] File does not exist: '{}'", filePath);
+        return false;
+    }
+
+    Assimp::Importer importer;
+
+    // Standard optimization and post-processing flags for real-time 3D rendering
+    unsigned int flags = aiProcess_Triangulate |
+                         aiProcess_GenSmoothNormals |
+                         aiProcess_FlipUVs |
+                         aiProcess_JoinIdenticalVertices |
+                         aiProcess_SortByPType |
+                         aiProcess_ImproveCacheLocality;
+
+    const aiScene* scene = importer.ReadFile(filePath, flags);
+
+    if (!scene || (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) || !scene->mRootNode) {
+        LOG("[Assimp Error] Failed to load model '{}': {}", filePath, importer.GetErrorString());
+        return false;
+    }
+
+    auto model = std::make_shared<LoadedModel>();
+    std::filesystem::path p(filePath);
+    model->name = p.stem().string();
+    model->filePath = filePath;
+    model->directory = p.parent_path().string();
+
+    LOG("[Assimp] File structure: {} meshes, {} materials, {} textures, {} animations",
+        scene->mNumMeshes, scene->mNumMaterials, scene->mNumTextures, scene->mNumAnimations);
+
+    // 1. Process all meshes in the scene
+    model->meshes.resize(scene->mNumMeshes);
+    for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
+        model->meshes[i] = ProcessMesh(scene->mMeshes[i], scene, i);
+        if (model->meshes[i]) {
+            model->totalVertices += model->meshes[i]->GetVertexCount();
+            model->totalIndices  += model->meshes[i]->GetIndexCount();
+            model->totalFaces    += model->meshes[i]->GetFaceCount();
+        }
+    }
+
+    // 2. Recursively process node hierarchy starting from root
+    LOG("[Assimp] Traversing scene node hierarchy...");
+    ProcessNode(scene->mRootNode, scene, model->rootNode, *model, 0);
+
+    auto endTime = std::chrono::high_resolution_clock::now();
+    double elapsedMs = std::chrono::duration<double, std::milli>(endTime - startTime).count();
+
+    currentModel = model;
+    loadedModels.push_back(model);
+
+    LOG("[Assimp] Model '{}' loaded successfully in {:.2f} ms!", model->name, elapsedMs);
+    LOG("  -> Meshes:   {}", model->meshes.size());
+    LOG("  -> Vertices: {}", model->totalVertices);
+    LOG("  -> Faces:    {}", model->totalFaces);
+    LOG("  -> Indices:  {}", model->totalIndices);
+    LOG("----------------------------------------------------------------");
+
+    return true;
+}
+
+void ModuleModelLoader::ProcessNode(const aiNode* node, const aiScene* scene, ModelNode& outNode, LoadedModel& model, int depth) {
+    if (!node) return;
+
+    outNode.name = node->mName.C_Str();
+
+    // Convert Assimp row-major matrix to GLM column-major matrix
+    const aiMatrix4x4& t = node->mTransformation;
+    outNode.transform = glm::mat4(
+        t.a1, t.b1, t.c1, t.d1,
+        t.a2, t.b2, t.c2, t.d2,
+        t.a3, t.b3, t.c3, t.d3,
+        t.a4, t.b4, t.c4, t.d4
+    );
+
+    std::string indent(depth * 2, ' ');
+    LOG("{}  + Node: '{}' (Meshes: {}, Children: {})", indent, outNode.name, node->mNumMeshes, node->mNumChildren);
+
+    // Store mesh indices associated with this node
+    outNode.meshIndices.reserve(node->mNumMeshes);
+    for (unsigned int i = 0; i < node->mNumMeshes; ++i) {
+        outNode.meshIndices.push_back(node->mMeshes[i]);
+    }
+
+    // Recursively process child nodes
+    outNode.children.resize(node->mNumChildren);
+    for (unsigned int i = 0; i < node->mNumChildren; ++i) {
+        ProcessNode(node->mChildren[i], scene, outNode.children[i], model, depth + 1);
+    }
+}
+
+std::shared_ptr<Mesh> ModuleModelLoader::ProcessMesh(const aiMesh* mesh, const aiScene* scene, size_t meshIndex) {
+    if (!mesh) return nullptr;
+
+    std::vector<Vertex> vertices;
+    std::vector<unsigned int> indices;
+
+    vertices.reserve(mesh->mNumVertices);
+
+    for (unsigned int i = 0; i < mesh->mNumVertices; ++i) {
+        Vertex vertex;
+
+        // Position
+        vertex.position = glm::vec3(mesh->mVertices[i].x, mesh->mVertices[i].y, mesh->mVertices[i].z);
+
+        // Normal
+        if (mesh->HasNormals()) {
+            vertex.normal = glm::vec3(mesh->mNormals[i].x, mesh->mNormals[i].y, mesh->mNormals[i].z);
+        } else {
+            vertex.normal = glm::vec3(0.0f, 1.0f, 0.0f);
+        }
+
+        // Texture coordinates (Channel 0)
+        if (mesh->HasTextureCoords(0)) {
+            vertex.texCoords = glm::vec2(mesh->mTextureCoords[0][i].x, mesh->mTextureCoords[0][i].y);
+        } else {
+            vertex.texCoords = glm::vec2(0.0f, 0.0f);
+        }
+
+        // Vertex color (Channel 0 if present, otherwise default to white)
+        if (mesh->HasVertexColors(0)) {
+            vertex.color = glm::vec3(mesh->mColors[0][i].r, mesh->mColors[0][i].g, mesh->mColors[0][i].b);
+        } else {
+            vertex.color = glm::vec3(1.0f, 1.0f, 1.0f);
+        }
+
+        vertices.push_back(vertex);
+    }
+
+    // Indices from faces
+    for (unsigned int f = 0; f < mesh->mNumFaces; ++f) {
+        const aiFace& face = mesh->mFaces[f];
+        for (unsigned int j = 0; j < face.mNumIndices; ++j) {
+            indices.push_back(face.mIndices[j]);
+        }
+    }
+
+    auto createdMesh = std::make_shared<Mesh>(vertices, indices);
+    std::string meshName = mesh->mName.length > 0 ? mesh->mName.C_Str() : fmt::format("Mesh_{}", meshIndex);
+    createdMesh->SetName(meshName);
+
+    LOG("    [Mesh #{}] '{}': {} vertices, {} faces, {} indices (Normals: {}, UVs: {})",
+        meshIndex,
+        meshName,
+        mesh->mNumVertices,
+        mesh->mNumFaces,
+        indices.size(),
+        mesh->HasNormals() ? "Yes" : "No",
+        mesh->HasTextureCoords(0) ? "Yes" : "No");
+
+    return createdMesh;
+}
+
+void ModuleModelLoader::ClearModels() {
+    currentModel = nullptr;
+    loadedModels.clear();
+}
+
+bool ModuleModelLoader::CleanUp() {
+    LOG("Shutting down Model Loader & DevIL...");
+    ClearModels();
+    ilShutDown();
+    return true;
+}

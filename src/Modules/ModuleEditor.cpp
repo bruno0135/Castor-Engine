@@ -4,6 +4,7 @@
 #include "ModuleRender.h"
 #include "ModuleCamera.h"
 #include "ModuleInput.h"
+#include "ModuleModelLoader.h"
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_opengl3.h>
 #include <glad/glad.h>
@@ -266,6 +267,14 @@ void ModuleEditor::RenderHardwarePanel() {
         ImGui::Text("GLSL Version:  %s", App->render->glslVersion.c_str());
 
         ImGui::Spacing();
+        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Third-Party Libraries");
+        ImGui::Separator();
+        ImGui::Text("Assimp (3D):   %s", (App->modelLoader ? App->modelLoader->GetAssimpVersion().c_str() : "N/A"));
+        ImGui::Text("DevIL (Image): %s", (App->modelLoader ? App->modelLoader->GetDevILVersion().c_str() : "N/A"));
+        ImGui::Text("SDL Version:   3.4.x");
+        ImGui::Text("OpenGL Loader: GLAD (Core 4.6)");
+
+        ImGui::Spacing();
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Performance");
         ImGui::Separator();
         ImGuiIO& io = ImGui::GetIO();
@@ -298,7 +307,8 @@ void ModuleEditor::RenderInspectorPanel() {
             "Cube (Arrays - 36 Vertices)",
             "Sphere (UV Sphere)",
             "Pyramid (Square Base)",
-            "Cylinder"
+            "Cylinder",
+            "Imported Model (Assimp)"
         };
 
         int currentPrim = static_cast<int>(App->render->selectedPrimitive);
@@ -314,7 +324,7 @@ void ModuleEditor::RenderInspectorPanel() {
 
         ImGui::DragFloat3("Position", &App->render->modelPosition.x, 0.05f);
         ImGui::DragFloat3("Rotation (X, Y, Z)", &App->render->modelRotation.x, 1.0f, -360.0f, 360.0f);
-        ImGui::DragFloat3("Scale", &App->render->modelScale.x, 0.05f, 0.1f, 10.0f);
+        ImGui::DragFloat3("Scale", &App->render->modelScale.x, 0.05f, 0.01f, 10.0f);
 
         ImGui::Spacing();
         ImGui::Checkbox("Auto-Rotate Model", &App->render->autoRotate);
@@ -334,6 +344,42 @@ void ModuleEditor::RenderInspectorPanel() {
             App->render->modelPosition = glm::vec3(0.0f);
             App->render->modelRotation = glm::vec3(0.0f);
             App->render->modelScale = glm::vec3(1.0f);
+        }
+
+        ImGui::Spacing();
+        ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "Assimp 3D Model Loader");
+        ImGui::Separator();
+
+        static char modelPathBuf[260] = "Assets/BakerHouse.fbx";
+        ImGui::InputText("Model File", modelPathBuf, sizeof(modelPathBuf));
+        if (ImGui::Button("Load Model into Scene")) {
+            if (App->modelLoader) {
+                if (App->modelLoader->LoadModel(modelPathBuf)) {
+                    App->render->selectedPrimitive = PrimitiveType::ImportedModel;
+                }
+            }
+        }
+
+        if (App->modelLoader && App->modelLoader->GetCurrentModel()) {
+            const auto& model = App->modelLoader->GetCurrentModel();
+            ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "Active: %s", model->name.c_str());
+            ImGui::BulletText("Meshes:   %zu", model->meshes.size());
+            ImGui::BulletText("Vertices: %zu", model->totalVertices);
+            ImGui::BulletText("Faces:    %zu", model->totalFaces);
+            ImGui::BulletText("Indices:  %zu", model->totalIndices);
+
+            if (ImGui::TreeNode("Model Meshes Hierarchy")) {
+                for (size_t i = 0; i < model->meshes.size(); ++i) {
+                    const auto& m = model->meshes[i];
+                    if (m) {
+                        ImGui::BulletText("[%zu] %s: %zu verts, %zu faces",
+                                          i, m->GetName().c_str(), m->GetVertexCount(), m->GetFaceCount());
+                    }
+                }
+                ImGui::TreePop();
+            }
+        } else {
+            ImGui::TextDisabled("(No model loaded yet)");
         }
     }
 

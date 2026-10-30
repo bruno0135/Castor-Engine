@@ -1,8 +1,12 @@
 #include "ModuleInput.h"
 #include "Core/Application.h"
 #include "ModuleWindow.h"
+#include "ModuleModelLoader.h"
+#include "ModuleRender.h"
 #include <SDL3/SDL.h>
 #include <imgui_impl_sdl3.h>
+#include <filesystem>
+#include <algorithm>
 
 ModuleInput::ModuleInput() = default;
 
@@ -47,6 +51,33 @@ UpdateStatus ModuleInput::PreUpdate() {
                 // Keep running or exit if needed
             }
             break;
+
+        case SDL_EVENT_DROP_FILE: {
+            if (event.drop.data) {
+                std::string filePath = event.drop.data;
+                LOG("[Drag & Drop] File dropped on window: '{}'", filePath);
+
+                std::filesystem::path p(filePath);
+                std::string ext = p.extension().string();
+                std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+
+                if (ext == ".fbx" || ext == ".obj" || ext == ".dae" || ext == ".blend" || ext == ".3ds" || ext == ".ply" || ext == ".stl" || ext == ".gltf" || ext == ".glb") {
+                    LOG("[Drag & Drop] Detected 3D model file ('{}'). Importing via Assimp...", ext);
+                    if (App->modelLoader) {
+                        if (App->modelLoader->LoadModel(filePath)) {
+                            if (App->render) {
+                                App->render->selectedPrimitive = PrimitiveType::ImportedModel;
+                            }
+                        }
+                    }
+                } else if (ext == ".png" || ext == ".dds" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp") {
+                    LOG("[Drag & Drop] Detected texture file: '{}'", filePath);
+                } else {
+                    LOG("[Drag & Drop Warning] Unsupported file type: '{}'", ext);
+                }
+            }
+            break;
+        }
 
         default:
             break;

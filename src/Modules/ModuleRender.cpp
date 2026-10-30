@@ -2,6 +2,7 @@
 #include "Core/Application.h"
 #include "ModuleWindow.h"
 #include "ModuleCamera.h"
+#include "ModuleModelLoader.h"
 #include "Renderer/PrimitiveLibrary.h"
 #include <glad/glad.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -209,6 +210,13 @@ void ModuleRender::RenderScene() {
             break;
         case PrimitiveType::Cylinder:
             if (cylinderMesh) cylinderMesh->Draw();
+            break;
+        case PrimitiveType::ImportedModel:
+            if (App->modelLoader && App->modelLoader->GetCurrentModel()) {
+                for (const auto& mesh : App->modelLoader->GetCurrentModel()->meshes) {
+                    if (mesh) mesh->Draw();
+                }
+            }
             break;
         default:
             break;

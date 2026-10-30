@@ -2,6 +2,8 @@
   "name": "castor-engine",
   "version-string": "0.1.0",
   "dependencies": [
+    "assimp",
+    "devil",
     "fmt",
     "sdl3",
     {

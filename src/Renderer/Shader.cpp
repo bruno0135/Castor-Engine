@@ -117,10 +117,12 @@ void Shader::SetMat4(const std::string& name, const glm::mat4& mat) const {
 const char* Shader::GetDefaultVertexShader() {
     return R"(#version 460 core
 layout (location = 0) in vec3 aPos;
-layout (location = 1) in vec3 aColor;
-layout (location = 2) in vec2 aTexCoord;
+layout (location = 1) in vec3 aNormal;
+layout (location = 2) in vec3 aColor;
+layout (location = 3) in vec2 aTexCoord;
 
 out vec3 ourColor;
+out vec3 Normal;
 out vec2 TexCoord;
 
 uniform mat4 model_matrix;
@@ -131,6 +133,7 @@ void main()
 {
     gl_Position = projection * view * model_matrix * vec4(aPos, 1.0f);
     ourColor = aColor;
+    Normal = mat3(transpose(inverse(model_matrix))) * aNormal;
     TexCoord = aTexCoord;
 }
 )";

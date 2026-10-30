@@ -26,6 +26,8 @@ find_package(glad CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
 find_package(OpenGL REQUIRED)
+find_package(assimp CONFIG REQUIRED)
+find_package(DevIL REQUIRED)
 
 file(GLOB_RECURSE ENGINE_SOURCES 
     "src/*.cpp"
@@ -52,6 +54,13 @@ target_link_libraries(CastorEngine PRIVATE
     glm::glm
     imgui::imgui
     OpenGL::GL
+    assimp::assimp
+    DevIL::IL
+    DevIL::ILU
 )
+
+if(TARGET DevIL::ILUT)
+    target_link_libraries(CastorEngine PRIVATE DevIL::ILUT)
+endif()
 
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT CastorEngine)

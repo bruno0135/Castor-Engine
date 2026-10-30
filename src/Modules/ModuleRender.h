@@ -16,6 +16,7 @@ enum class PrimitiveType {
     Sphere,
     Pyramid,
     Cylinder,
+    ImportedModel,
     COUNT
 };
 

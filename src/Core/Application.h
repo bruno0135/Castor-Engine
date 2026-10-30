@@ -9,6 +9,7 @@ class ModuleInput;
 class ModuleCamera;
 class ModuleRender;
 class ModuleEditor;
+class ModuleModelLoader;
 
 class Application {
 public:
@@ -25,6 +26,7 @@ public:
     ModuleCamera* camera = nullptr;
     ModuleRender* render = nullptr;
     ModuleEditor* editor = nullptr;
+    ModuleModelLoader* modelLoader = nullptr;
 
 private:
     std::vector<Module*> modules;

@@ -4,6 +4,7 @@
 #include "Modules/ModuleCamera.h"
 #include "Modules/ModuleRender.h"
 #include "Modules/ModuleEditor.h"
+#include "Modules/ModuleModelLoader.h"
 
 Application* App = nullptr;
 
@@ -15,13 +16,15 @@ Application::Application() {
     input  = new ModuleInput();
     camera = new ModuleCamera();
     editor = new ModuleEditor();
+    modelLoader = new ModuleModelLoader();
 
     // Module execution order:
-    // window -> input -> camera -> editor (resizes FBO) -> render (draws scene into FBO)
+    // window -> input -> camera -> editor (resizes FBO) -> modelLoader -> render (draws scene into FBO)
     modules.push_back(window);
     modules.push_back(input);
     modules.push_back(camera);
     modules.push_back(editor);
+    modules.push_back(modelLoader);
     modules.push_back(render);
 }
 
@@ -36,9 +39,9 @@ Application::~Application() {
 bool Application::Init() {
     LOG("Initializing Castor Engine...");
 
-    // Init order: window and render first (OpenGL context), then input, camera, editor
+    // Init order: window and render first (OpenGL context), then modelLoader (Assimp & DevIL), input, camera, editor
     // This is different from the update order because editor->Init() needs the GL context from render
-    Module* initOrder[] = { window, render, input, camera, editor };
+    Module* initOrder[] = { window, render, modelLoader, input, camera, editor };
     for (Module* mod : initOrder) {
         if (!mod->Init()) {
             LOG("Module initialization failed!");

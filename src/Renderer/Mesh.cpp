@@ -26,11 +26,15 @@ void Mesh::CleanUp() {
     }
     vertexCount = 0;
     indexCount = 0;
+    verticesData.clear();
+    indicesData.clear();
 }
 
 void Mesh::Setup(const std::vector<Vertex>& vertices, const std::vector<unsigned int>& indices) {
     CleanUp();
 
+    verticesData = vertices;
+    indicesData = indices;
     vertexCount = vertices.size();
     indexCount = indices.size();
 
@@ -57,13 +61,17 @@ void Mesh::Setup(const std::vector<Vertex>& vertices, const std::vector<unsigned
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, position));
 
-    // 1: Color
+    // 1: Normal
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, color));
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, normal));
 
-    // 2: Texture Coordinates
+    // 2: Color
     glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, texCoords));
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, color));
+
+    // 3: Texture Coordinates
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, texCoords));
 
     // Unbind VAO (EBO remains bound to VAO, do not unbind EBO before VAO)
     glBindVertexArray(0);
