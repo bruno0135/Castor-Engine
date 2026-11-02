@@ -5,15 +5,23 @@ Component::Component(GameObject* owner, ComponentType type)
     : owner(owner), type(type), isActive(true) {
 }
 
+bool Component::Init() {
+    return true;
+}
+
+void Component::Update() {
+}
+
+bool Component::CleanUp() {
+    return true;
+}
+
 void Component::Enable() {
     isActive = true;
 }
 
 void Component::Disable() {
     isActive = false;
-}
-
-void Component::Update() {
 }
 
 void Component::SetActive(bool active) {

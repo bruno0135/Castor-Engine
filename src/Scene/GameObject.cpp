@@ -1,4 +1,5 @@
 #include "GameObject.h"
+#include "ComponentTransform.h"
 #include <algorithm>
 
 uint32_t GameObject::GenerateUniqueId() {
@@ -8,24 +9,60 @@ uint32_t GameObject::GenerateUniqueId() {
 
 GameObject::GameObject()
     : id(GenerateUniqueId()), name("GameObject_" + std::to_string(id)), isActive(true), parent(nullptr) {
+    AddComponent<ComponentTransform>();
 }
 
 GameObject::GameObject(const std::string& name, GameObject* parent)
     : id(GenerateUniqueId()), name(name.empty() ? ("GameObject_" + std::to_string(id)) : name),
       isActive(true), parent(parent) {
+    AddComponent<ComponentTransform>();
 }
 
 GameObject::~GameObject() {
-    // When this GameObject is destroyed, all its components and children
-    // are automatically destroyed via std::unique_ptr destructors in proper order.
+    CleanUp();
     components.clear();
     children.clear();
+}
+
+bool GameObject::Init() {
+    for (auto& comp : components) {
+        if (comp && comp->IsActive()) {
+            if (!comp->Init()) {
+                return false;
+            }
+        }
+    }
+    for (auto& child : children) {
+        if (child && child->IsActive()) {
+            if (!child->Init()) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool GameObject::CleanUp() {
+    for (auto& comp : components) {
+        if (comp) {
+            comp->CleanUp();
+        }
+    }
+    for (auto& child : children) {
+        if (child) {
+            child->CleanUp();
+        }
+    }
+    return true;
+}
+
+ComponentTransform* GameObject::GetTransform() const {
+    return GetComponent<ComponentTransform>();
 }
 
 void GameObject::SetActive(bool active) {
     if (isActive != active) {
         isActive = active;
-        // Optionally notify components of state changes
         for (auto& comp : components) {
             if (comp) {
                 if (isActive && comp->IsActive()) {
@@ -95,14 +132,13 @@ void GameObject::SetParent(GameObject* newParent) {
         if (detached) {
             if (newParent != nullptr) {
                 newParent->AddChild(std::move(detached));
-            } else {
-                // Now a root GameObject (detached)
-                // Note: detached ownership stays with caller or is discarded if not captured
             }
         }
     } else if (newParent != nullptr) {
-        // Did not have a previous parent in children list
         parent = newParent;
+        if (auto* t = GetComponent<ComponentTransform>()) {
+            t->MarkDirty();
+        }
     }
 }
 
@@ -117,11 +153,14 @@ GameObject* GameObject::AddChild(std::unique_ptr<GameObject> child) {
 
     // If child already had another parent, detach it first
     if (child->parent != nullptr && child->parent != this) {
-        // Child's previous parent should not retain dangling pointer
         child->parent = nullptr;
     }
 
     child->parent = this;
+    if (auto* t = child->GetComponent<ComponentTransform>()) {
+        t->MarkDirty();
+    }
+
     GameObject* rawPtr = child.get();
     children.push_back(std::move(child));
     return rawPtr;
@@ -144,6 +183,9 @@ std::unique_ptr<GameObject> GameObject::RemoveChild(GameObject* child) {
         std::unique_ptr<GameObject> found = std::move(*it);
         children.erase(it);
         found->parent = nullptr;
+        if (auto* t = found->GetComponent<ComponentTransform>()) {
+            t->MarkDirty();
+        }
         return found;
     }
     return nullptr;
@@ -159,6 +201,9 @@ std::unique_ptr<GameObject> GameObject::RemoveChild(uint32_t childId) {
         std::unique_ptr<GameObject> found = std::move(*it);
         children.erase(it);
         found->parent = nullptr;
+        if (auto* t = found->GetComponent<ComponentTransform>()) {
+            t->MarkDirty();
+        }
         return found;
     }
     return nullptr;
@@ -241,6 +286,7 @@ bool GameObject::RemoveComponent(Component* component) {
         });
 
     if (it != components.end()) {
+        (*it)->CleanUp();
         components.erase(it);
         return true;
     }

@@ -7,6 +7,8 @@
 #include <atomic>
 #include "Component.h"
 
+class ComponentTransform;
+
 class GameObject {
 public:
     GameObject();
@@ -31,7 +33,12 @@ public:
     bool IsActiveInHierarchy() const;
 
     // --- Lifecycle & Update ---
+    bool Init();
     void Update();
+    bool CleanUp();
+
+    // --- Transform convenience ---
+    ComponentTransform* GetTransform() const;
 
     // --- Hierarchy (Parent / Children) ---
     GameObject* GetParent() const { return parent; }
@@ -63,8 +70,14 @@ public:
     template<typename T, typename... Args>
     T* AddComponent(Args&&... args) {
         static_assert(std::is_base_of_v<Component, T>, "T must derive from Component");
+        if constexpr (std::is_same_v<T, ComponentTransform>) {
+            if (T* existing = GetComponent<T>()) {
+                return existing;
+            }
+        }
         auto comp = std::make_unique<T>(this, std::forward<Args>(args)...);
         T* ptr = comp.get();
+        ptr->Init();
         components.push_back(std::move(comp));
         return ptr;
     }
@@ -99,6 +112,7 @@ public:
         static_assert(std::is_base_of_v<Component, T>, "T must derive from Component");
         for (auto it = components.begin(); it != components.end(); ++it) {
             if (dynamic_cast<T*>(it->get())) {
+                (*it)->CleanUp();
                 components.erase(it);
                 return true;
             }

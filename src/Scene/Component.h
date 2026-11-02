@@ -17,9 +17,14 @@ public:
     Component(GameObject* owner, ComponentType type);
     virtual ~Component() = default;
 
+    // Lifecycle
+    virtual bool Init();
+    virtual void Update();
+    virtual bool CleanUp();
+
+    // Activation
     virtual void Enable();
     virtual void Disable();
-    virtual void Update();
 
     bool IsActive() const { return isActive; }
     void SetActive(bool active);

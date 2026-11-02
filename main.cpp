@@ -1,7 +1,191 @@
 #include "Core/Application.h"
+#include "Scene/GameObject.h"
+#include "Scene/ComponentTransform.h"
 #include <iostream>
+#include <cassert>
+#include <cmath>
+#include <string>
+
+static bool NearlyEqual(float a, float b, float eps = 0.001f) {
+    return std::abs(a - b) <= eps;
+}
+
+static bool NearlyEqual(const glm::vec3& a, const glm::vec3& b, float eps = 0.001f) {
+    return NearlyEqual(a.x, b.x, eps) && NearlyEqual(a.y, b.y, eps) && NearlyEqual(a.z, b.z, eps);
+}
+
+class TestCustomComponent : public Component {
+public:
+    TestCustomComponent(GameObject* owner) : Component(owner, ComponentType::Custom) {}
+    bool Init() override { initCalled = true; return true; }
+    void Update() override { updateCalled = true; }
+    bool CleanUp() override { cleanUpCalled = true; return true; }
+
+    bool initCalled = false;
+    bool updateCalled = false;
+    bool cleanUpCalled = false;
+};
+
+static int RunTests() {
+    std::cout << "========================================" << std::endl;
+    std::cout << " Running Castor Engine Unit Tests (2.2) " << std::endl;
+    std::cout << "========================================" << std::endl;
+
+    // Test 1: Component base lifecycle & owner reference
+    {
+        std::cout << "[TEST 1] Component base class..." << std::flush;
+        auto go = std::make_unique<GameObject>("TestEntity");
+        assert(go != nullptr);
+
+        TestCustomComponent* comp = go->AddComponent<TestCustomComponent>();
+        assert(comp != nullptr);
+        assert(comp->GetOwner() == go.get());
+        assert(comp->GetType() == ComponentType::Custom);
+        assert(comp->initCalled == true);
+        assert(comp->IsActive() == true);
+
+        comp->Update();
+        assert(comp->updateCalled == true);
+
+        comp->SetActive(false);
+        assert(comp->IsActive() == false);
+        comp->SetActive(true);
+        assert(comp->IsActive() == true);
+
+        comp->CleanUp();
+        assert(comp->cleanUpCalled == true);
+        std::cout << " OK!" << std::endl;
+    }
+
+    // Test 2: ComponentTransform defaults, position, rotation, scale
+    {
+        std::cout << "[TEST 2] ComponentTransform vectors & matrices..." << std::flush;
+        GameObject go("TransformEntity");
+        ComponentTransform* t = go.GetTransform();
+        assert(t != nullptr);
+        assert(t->GetOwner() == &go);
+
+        // Check defaults
+        assert(NearlyEqual(t->GetPosition(), glm::vec3(0.0f, 0.0f, 0.0f)));
+        assert(NearlyEqual(t->GetRotation(), glm::vec3(0.0f, 0.0f, 0.0f)));
+        assert(NearlyEqual(t->GetScale(), glm::vec3(1.0f, 1.0f, 1.0f)));
+
+        // Set Position, Rotation, Scale
+        t->SetPosition(2.0f, 3.0f, 4.0f);
+        t->SetRotation(10.0f, 20.0f, 30.0f);
+        t->SetScale(0.5f, 1.5f, 2.5f);
+
+        assert(NearlyEqual(t->GetPosition(), glm::vec3(2.0f, 3.0f, 4.0f)));
+        assert(NearlyEqual(t->GetRotation(), glm::vec3(10.0f, 20.0f, 30.0f)));
+        assert(NearlyEqual(t->GetScale(), glm::vec3(0.5f, 1.5f, 2.5f)));
+
+        // Test local matrix
+        glm::mat4 localMat = t->GetLocalMatrix();
+        glm::vec3 localPos = glm::vec3(localMat[3]);
+        assert(NearlyEqual(localPos, glm::vec3(2.0f, 3.0f, 4.0f)));
+
+        // Test CalculateLocalMatrix matches GetLocalMatrix
+        glm::mat4 calcLocalMat = t->CalculateLocalMatrix();
+        for (int i = 0; i < 4; ++i) {
+            for (int j = 0; j < 4; ++j) {
+                assert(NearlyEqual(localMat[i][j], calcLocalMat[i][j]));
+            }
+        }
+
+        // Test Translate and Rotate
+        t->Translate(glm::vec3(1.0f, -1.0f, 2.0f));
+        assert(NearlyEqual(t->GetPosition(), glm::vec3(3.0f, 2.0f, 6.0f)));
+        t->Rotate(glm::vec3(5.0f, 0.0f, -10.0f));
+        assert(NearlyEqual(t->GetRotation(), glm::vec3(15.0f, 20.0f, 20.0f)));
+
+        // Test Reset
+        t->Reset();
+        assert(NearlyEqual(t->GetPosition(), glm::vec3(0.0f)));
+        assert(NearlyEqual(t->GetRotation(), glm::vec3(0.0f)));
+        assert(NearlyEqual(t->GetScale(), glm::vec3(1.0f)));
+
+        std::cout << " OK!" << std::endl;
+    }
+
+    // Test 3: Recursive WorldMatrix calculation and dirty propagation in hierarchy
+    {
+        std::cout << "[TEST 3] Recursive worldMatrix & dirty propagation..." << std::flush;
+        auto root = std::make_unique<GameObject>("Root");
+        root->GetTransform()->SetPosition(10.0f, 0.0f, 0.0f);
+
+        GameObject* child = root->CreateChild("Child");
+        child->GetTransform()->SetPosition(0.0f, 5.0f, 0.0f);
+
+        GameObject* grandchild = child->CreateChild("GrandChild");
+        grandchild->GetTransform()->SetPosition(0.0f, 0.0f, 2.0f);
+
+        // Root is at (10, 0, 0), Child is at (10, 5, 0), GrandChild is at (10, 5, 2)
+        glm::vec3 rootGlobalPos = root->GetTransform()->GetGlobalPosition();
+        glm::vec3 childGlobalPos = child->GetTransform()->GetGlobalPosition();
+        glm::vec3 grandchildGlobalPos = grandchild->GetTransform()->GetGlobalPosition();
+
+        assert(NearlyEqual(rootGlobalPos, glm::vec3(10.0f, 0.0f, 0.0f)));
+        assert(NearlyEqual(childGlobalPos, glm::vec3(10.0f, 5.0f, 0.0f)));
+        assert(NearlyEqual(grandchildGlobalPos, glm::vec3(10.0f, 5.0f, 2.0f)));
+
+        // Test CalculateWorldMatrix matches GetWorldMatrix
+        glm::mat4 directCalc = grandchild->GetTransform()->CalculateWorldMatrix();
+        glm::mat4 cached = grandchild->GetTransform()->GetWorldMatrix();
+        for (int i = 0; i < 4; ++i) {
+            for (int j = 0; j < 4; ++j) {
+                assert(NearlyEqual(directCalc[i][j], cached[i][j]));
+            }
+        }
+
+        // Move Root: dirty flag must propagate down to grandchild automatically
+        root->GetTransform()->SetPosition(25.0f, 1.0f, -4.0f);
+        glm::vec3 updatedGrandchildPos = grandchild->GetTransform()->GetGlobalPosition();
+        assert(NearlyEqual(updatedGrandchildPos, glm::vec3(25.0f, 6.0f, -2.0f)));
+
+        // Scale propagation: scale root by 2
+        root->GetTransform()->SetPosition(0.0f, 0.0f, 0.0f);
+        root->GetTransform()->SetScale(2.0f, 2.0f, 2.0f);
+        // Child local pos (0, 5, 0) becomes global (0, 10, 0)
+        assert(NearlyEqual(child->GetTransform()->GetGlobalPosition(), glm::vec3(0.0f, 10.0f, 0.0f)));
+        // Grandchild local pos (0, 0, 2) scaled by 2 becomes (0, 10, 4)
+        assert(NearlyEqual(grandchild->GetTransform()->GetGlobalPosition(), glm::vec3(0.0f, 10.0f, 4.0f)));
+
+        std::cout << " OK!" << std::endl;
+    }
+
+    // Test 4: Direction vectors and SetLocalMatrix decomposition
+    {
+        std::cout << "[TEST 4] Direction vectors & matrix decomposition..." << std::flush;
+        GameObject go("DirEntity");
+        ComponentTransform* t = go.GetTransform();
+
+        // Standard OpenGL directions with identity transform:
+        // Forward: -Z, Up: +Y, Right: +X
+        assert(NearlyEqual(t->GetForward(), glm::vec3(0.0f, 0.0f, -1.0f)));
+        assert(NearlyEqual(t->GetUp(), glm::vec3(0.0f, 1.0f, 0.0f)));
+        assert(NearlyEqual(t->GetRight(), glm::vec3(1.0f, 0.0f, 0.0f)));
+
+        // Set from arbitrary matrix
+        glm::mat4 testMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(7.0f, -3.0f, 12.0f));
+        testMatrix = glm::scale(testMatrix, glm::vec3(3.0f, 3.0f, 3.0f));
+        t->SetLocalMatrix(testMatrix);
+
+        assert(NearlyEqual(t->GetPosition(), glm::vec3(7.0f, -3.0f, 12.0f)));
+        assert(NearlyEqual(t->GetScale(), glm::vec3(3.0f, 3.0f, 3.0f)));
+        std::cout << " OK!" << std::endl;
+    }
+
+    std::cout << "========================================" << std::endl;
+    std::cout << " ALL UNIT TESTS PASSED SUCCESSFULLY!    " << std::endl;
+    std::cout << "========================================" << std::endl;
+    return 0;
+}
 
 int main(int argc, char* argv[]) {
+    if (argc > 1 && std::string(argv[1]) == "--test") {
+        return RunTests();
+    }
+
     Application app;
 
     if (!app.Init()) {
