@@ -6,6 +6,10 @@
 #include "Renderer/PrimitiveLibrary.h"
 #include "Renderer/Texture.h"
 #include "Renderer/TextureLoader.h"
+#include "Scene/ComponentMesh.h"
+#include "Scene/ComponentTexture.h"
+#include "Scene/ComponentTransform.h"
+#include "Scene/GameObject.h"
 #include <glad/glad.h>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -316,4 +320,52 @@ bool ModuleRender::CleanUp() {
         glContext = nullptr;
     }
     return true;
+}
+
+// ─── Scene Graph Rendering (Task 2.5 + 2.6) ──────────────────────────────────
+// Recorre el árbol de GameObjects y renderiza cada malla con su textura y normales.
+void ModuleRender::RenderSceneGraph(GameObject* go) {
+    if (!go || !go->IsActive()) return;
+
+    auto* meshComp      = go->GetComponent<ComponentMesh>();
+    auto* transformComp = go->GetTransform();
+
+    if (meshComp && meshComp->IsActive() && transformComp) {
+        glm::mat4 worldMat = transformComp->GetGlobalMatrix();
+        defaultShader->SetMat4("model_matrix", worldMat);
+
+        // Aplicar textura del ComponentTexture si existe
+        auto* texComp = go->GetComponent<ComponentTexture>();
+        bool  hasTexture = false;
+        if (texComp && textureEnabled) {
+            GLuint tid = texComp->GetActiveTextureID();
+            if (tid != 0) {
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, tid);
+                defaultShader->SetInt("diffuseTexture", 0);
+                defaultShader->SetBool("useTexture", true);
+                hasTexture = true;
+            }
+        }
+        if (!hasTexture) {
+            defaultShader->SetBool("useTexture", false);
+        }
+
+        meshComp->Draw();
+
+        // Dibuja normales si algún flag está activo (2.6)
+        if (meshComp->showVertexNormals || meshComp->showFaceNormals) {
+            glm::mat4 view = App->camera ? App->camera->GetViewMatrix() : glm::mat4(1.0f);
+            glm::mat4 proj = App->camera ? App->camera->GetProjectionMatrix() : glm::mat4(1.0f);
+            meshComp->DrawNormals(worldMat, view, proj);
+        }
+
+        if (hasTexture) {
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+    }
+
+    for (const auto& child : go->GetChildren()) {
+        RenderSceneGraph(child.get());
+    }
 }

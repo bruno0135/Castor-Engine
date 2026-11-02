@@ -2,7 +2,9 @@
 
 #include "Scene/Component.h"
 #include "Renderer/Mesh.h"
+#include "Renderer/NormalVisualizer.h"
 #include <glad/glad.h>
+#include <glm/glm.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -54,8 +56,13 @@ public:
 
     // --- Normal Visualization Options (Task 2.6) ---
     bool showVertexNormals = false;
-    bool showFaceNormals = false;
+    bool showFaceNormals   = false;
     float normalLineLength = 0.15f;
+
+    // Renderiza las líneas de normales si algún flag está activo.
+    void DrawNormals(const glm::mat4& model,
+                     const glm::mat4& view,
+                     const glm::mat4& projection) const;
 
 private:
     void ResetBuffers();
@@ -74,4 +81,7 @@ private:
     unsigned int numFaces = 0; // Number of triangles
 
     bool ownsBuffers = false;
+
+    // Visualizador de normales (2.6)
+    std::unique_ptr<NormalVisualizer> normalVisualizer;
 };

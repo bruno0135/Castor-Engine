@@ -1,5 +1,6 @@
 #include "ComponentMesh.h"
 #include "Core/Globals.h"
+#include <glm/glm.hpp>
 #include <cstddef>
 
 ComponentMesh::ComponentMesh(GameObject* owner)
@@ -30,6 +31,8 @@ void ComponentMesh::Update() {
 }
 
 bool ComponentMesh::CleanUp() {
+    normalVisualizer.reset(); // Liberar antes que los buffers GL
+
     if (ownsBuffers) {
         if (ebo != 0) {
             glDeleteBuffers(1, &ebo);
@@ -76,6 +79,12 @@ void ComponentMesh::SetMesh(std::shared_ptr<Mesh> newMesh) {
 
         LOG("[ComponentMesh] Mesh assigned: '{}' ({} verts, {} faces, VAO: {}, VBO: {}, EBO: {})",
             meshName, numVertices, numFaces, vao, vbo, ebo);
+
+        // Construir visualizador de normales (2.6)
+        if (!mesh->GetVertices().empty()) {
+            normalVisualizer = std::make_unique<NormalVisualizer>();
+            normalVisualizer->Build(*mesh);
+        }
     }
 }
 
@@ -168,5 +177,24 @@ void ComponentMesh::SetMeshName(const std::string& name) {
     meshName = name;
     if (mesh) {
         mesh->SetName(name);
+    }
+}
+
+// --- Normal Visualization (Task 2.6) ---
+void ComponentMesh::DrawNormals(const glm::mat4& model,
+                                const glm::mat4& view,
+                                const glm::mat4& projection) const {
+    if (!normalVisualizer) return;
+
+    if (showVertexNormals && normalVisualizer->HasVertexNormals()) {
+        normalVisualizer->DrawVertexNormals(
+            model, view, projection, normalLineLength,
+            glm::vec4(1.0f, 0.0f, 1.0f, 1.0f)); // magenta
+    }
+
+    if (showFaceNormals && normalVisualizer->HasFaceNormals()) {
+        normalVisualizer->DrawFaceNormals(
+            model, view, projection, normalLineLength,
+            glm::vec4(0.0f, 1.0f, 1.0f, 1.0f)); // cyan
     }
 }
