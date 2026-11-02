@@ -2,6 +2,10 @@
 #include "Core/Application.h"
 #include "Modules/ModuleRender.h"
 #include "Renderer/TextureLoader.h"
+#include "Scene/GameObject.h"
+#include "Scene/ComponentTransform.h"
+#include "Scene/ComponentMesh.h"
+#include "Scene/ComponentTexture.h"
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
@@ -31,7 +35,7 @@ bool ModuleModelLoader::Init() {
 
     LOG("====================================================================");
 
-    // Auto-load BakerHouse or fallback test model if available
+    // Auto-load BakerHouse or fallback test model if available at startup
     const std::vector<std::string> defaultPaths = {
         "Assets/BakerHouse.fbx",
         "Assets/baker_house.fbx",
@@ -99,66 +103,79 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
         }
     }
 
-    // 2. Recursively process node hierarchy starting from root
+    // 2. Recursively process node hierarchy starting from root for metadata inspection
     LOG("[Assimp] Traversing scene node hierarchy...");
     ProcessNode(scene->mRootNode, scene, model->rootNode, *model, 0);
+
+    // 3. Auto-detect and load diffuse texture for model if available
+    std::shared_ptr<Texture> modelTexture = nullptr;
+
+    // 3a. Check embedded / referenced material diffuse texture
+    for (unsigned int m = 0; m < scene->mNumMaterials; ++m) {
+        aiString texPath;
+        if (scene->mMaterials[m]->GetTexture(aiTextureType_DIFFUSE, 0, &texPath) == AI_SUCCESS) {
+            std::filesystem::path fullPath = std::filesystem::path(model->directory) / texPath.C_Str();
+            if (std::filesystem::exists(fullPath)) {
+                modelTexture = TextureLoader::LoadTexture(fullPath.string());
+                if (modelTexture) {
+                    LOG("[Assimp] Loaded diffuse texture from material: '{}'", fullPath.string());
+                    break;
+                }
+            }
+        }
+    }
+
+    // 3b. Fallback: Search directory for common matching texture names (e.g. Baker_house.png)
+    if (!modelTexture) {
+        const std::vector<std::string> candidates = {
+            (std::filesystem::path(model->directory) / (model->name + ".png")).string(),
+            (std::filesystem::path(model->directory) / (model->name + ".dds")).string(),
+            (std::filesystem::path(model->directory) / (model->name + ".tga")).string(),
+            (std::filesystem::path(model->directory) / "Baker_house.png").string(),
+            (std::filesystem::path(model->directory) / "baker_house.png").string(),
+            "Assets/Baker_house.png",
+            "Assets/BakerHouse.png",
+            "Resources/Baker_house.png"
+        };
+
+        for (const auto& candidate : candidates) {
+            if (std::filesystem::exists(candidate)) {
+                modelTexture = TextureLoader::LoadTexture(candidate);
+                if (modelTexture) {
+                    LOG("[Assimp] Auto-associated texture file: '{}'", candidate);
+                    break;
+                }
+            }
+        }
+    }
+
+    model->diffuseTexture = modelTexture;
+
+    if (App && App->render && modelTexture) {
+        App->render->activeTexture = modelTexture;
+        App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
+        App->render->textureEnabled = true;
+    }
+
+    // 4. Instantiate GameObject hierarchy in the Scene
+    if (App && App->GetRootGameObject()) {
+        GameObject* sceneRoot = App->GetRootGameObject();
+        GameObject* modelGO = sceneRoot->CreateChild(model->name);
+        model->modelGameObject = modelGO;
+
+        BuildGameObjectHierarchy(scene->mRootNode, scene, modelGO, model->meshes, model->diffuseTexture);
+
+        if (!App->GetSelectedGameObject()) {
+            App->SetSelectedGameObject(modelGO);
+        }
+        LOG("[Scene] Instantiated GameObject hierarchy for '{}' under Scene root", model->name);
+    }
 
     auto endTime = std::chrono::high_resolution_clock::now();
     double elapsedMs = std::chrono::duration<double, std::milli>(endTime - startTime).count();
 
     currentModel = model;
     loadedModels.push_back(model);
-
-    // Auto-detect and load diffuse texture for model if available
-    if (App && App->render) {
-        bool textureLoaded = false;
-
-        // 1. Check embedded / referenced material diffuse texture
-        for (unsigned int m = 0; m < scene->mNumMaterials; ++m) {
-            aiString texPath;
-            if (scene->mMaterials[m]->GetTexture(aiTextureType_DIFFUSE, 0, &texPath) == AI_SUCCESS) {
-                std::filesystem::path fullPath = std::filesystem::path(model->directory) / texPath.C_Str();
-                if (std::filesystem::exists(fullPath)) {
-                    auto tex = TextureLoader::LoadTexture(fullPath.string());
-                    if (tex) {
-                        App->render->activeTexture = tex;
-                        App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
-                        App->render->textureEnabled = true;
-                        textureLoaded = true;
-                        LOG("[Assimp] Loaded diffuse texture from material: '{}'", fullPath.string());
-                        break;
-                    }
-                }
-            }
-        }
-
-        // 2. Fallback: Search directory for common matching texture names (e.g. Baker_house.png)
-        if (!textureLoaded) {
-            const std::vector<std::string> candidates = {
-                (std::filesystem::path(model->directory) / (model->name + ".png")).string(),
-                (std::filesystem::path(model->directory) / (model->name + ".dds")).string(),
-                (std::filesystem::path(model->directory) / (model->name + ".tga")).string(),
-                (std::filesystem::path(model->directory) / "Baker_house.png").string(),
-                (std::filesystem::path(model->directory) / "baker_house.png").string(),
-                "Assets/Baker_house.png",
-                "Assets/BakerHouse.png",
-                "Resources/Baker_house.png"
-            };
-
-            for (const auto& candidate : candidates) {
-                if (std::filesystem::exists(candidate)) {
-                    auto tex = TextureLoader::LoadTexture(candidate);
-                    if (tex) {
-                        App->render->activeTexture = tex;
-                        App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
-                        App->render->textureEnabled = true;
-                        LOG("[Assimp] Auto-associated texture file: '{}'", candidate);
-                        break;
-                    }
-                }
-            }
-        }
-    }
 
     LOG("[Assimp] Model '{}' loaded successfully in {:.2f} ms!", model->name, elapsedMs);
     LOG("  -> Meshes:   {}", model->meshes.size());
@@ -168,6 +185,69 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
     LOG("----------------------------------------------------------------");
 
     return true;
+}
+
+GameObject* ModuleModelLoader::BuildGameObjectHierarchy(const aiNode* node, const aiScene* scene, GameObject* parentGO,
+                                                     const std::vector<std::shared_ptr<Mesh>>& meshes,
+                                                     std::shared_ptr<Texture> texture) {
+    if (!node || !parentGO) return nullptr;
+
+    std::string nodeName = (node->mName.length > 0) ? node->mName.C_Str() : "Node";
+    GameObject* go = parentGO->CreateChild(nodeName);
+
+    // Convert Assimp matrix to GLM and set local matrix on ComponentTransform
+    const aiMatrix4x4& t = node->mTransformation;
+    glm::mat4 localMat(
+        t.a1, t.b1, t.c1, t.d1,
+        t.a2, t.b2, t.c2, t.d2,
+        t.a3, t.b3, t.c3, t.d3,
+        t.a4, t.b4, t.c4, t.d4
+    );
+    go->GetTransform()->SetLocalMatrix(localMat);
+
+    // Attach minimum 3 components: Transform (created by GameObject), Mesh, Texture
+    if (node->mNumMeshes == 1) {
+        unsigned int meshIdx = node->mMeshes[0];
+        if (meshIdx < meshes.size()) {
+            go->AddComponent<ComponentMesh>(meshes[meshIdx]);
+        } else {
+            go->AddComponent<ComponentMesh>();
+        }
+        go->AddComponent<ComponentTexture>(texture);
+    } else if (node->mNumMeshes > 1) {
+        unsigned int mesh0Idx = node->mMeshes[0];
+        if (mesh0Idx < meshes.size()) {
+            go->AddComponent<ComponentMesh>(meshes[mesh0Idx]);
+        } else {
+            go->AddComponent<ComponentMesh>();
+        }
+        go->AddComponent<ComponentTexture>(texture);
+
+        for (unsigned int m = 1; m < node->mNumMeshes; ++m) {
+            unsigned int meshIdx = node->mMeshes[m];
+            std::string subName = (meshIdx < meshes.size() && meshes[meshIdx]) ?
+                                  meshes[meshIdx]->GetName() : (nodeName + "_SubMesh" + std::to_string(m));
+            GameObject* subGO = go->CreateChild(subName);
+            if (meshIdx < meshes.size()) {
+                subGO->AddComponent<ComponentMesh>(meshes[meshIdx]);
+            } else {
+                subGO->AddComponent<ComponentMesh>();
+            }
+            subGO->AddComponent<ComponentTexture>(texture);
+        }
+    } else {
+        // Grouping node with 0 meshes: still attaches ComponentMesh and ComponentTexture
+        // to strictly satisfy "Cada GameObject tendrá que tener, como mínimo, 3 componentes"
+        go->AddComponent<ComponentMesh>();
+        go->AddComponent<ComponentTexture>(texture);
+    }
+
+    // Recursively process child nodes
+    for (unsigned int c = 0; c < node->mNumChildren; ++c) {
+        BuildGameObjectHierarchy(node->mChildren[c], scene, go, meshes, texture);
+    }
+
+    return go;
 }
 
 void ModuleModelLoader::ProcessNode(const aiNode* node, const aiScene* scene, ModelNode& outNode, LoadedModel& model, int depth) {
@@ -263,6 +343,13 @@ std::shared_ptr<Mesh> ModuleModelLoader::ProcessMesh(const aiMesh* mesh, const a
 }
 
 void ModuleModelLoader::ClearModels() {
+    if (App && App->GetRootGameObject()) {
+        for (auto& model : loadedModels) {
+            if (model && model->modelGameObject) {
+                App->GetRootGameObject()->DeleteChild(model->modelGameObject);
+            }
+        }
+    }
     currentModel = nullptr;
     loadedModels.clear();
 }

@@ -9,6 +9,8 @@
 #include <memory>
 #include <string>
 
+class GameObject;
+
 enum class PrimitiveType {
     AllPrimitives = 0,
     CubeIndexed,
@@ -75,9 +77,12 @@ public:
     glm::vec3 modelPosition{0.0f, 0.0f, 0.0f};
     glm::vec3 modelRotation{0.0f, 0.0f, 0.0f};
     glm::vec3 modelScale{1.0f, 1.0f, 1.0f};
-    bool autoRotate = false; // Desactivado por defecto para que no sobrescriba tus rotaciones
-    glm::vec3 autoRotateAxis{1.0f, 1.0f, 0.0f}; // Ejes de rotación (X, Y, Z como en la slide: glRotatef(angle, 1, 1, 0))
+    bool autoRotate = false;
+    glm::vec3 autoRotateAxis{1.0f, 1.0f, 0.0f};
     float rotationSpeed = 30.0f; // degrees per second
+
+    // Scene Graph Rendering
+    void RenderSceneGraph(GameObject* go);
 
 private:
     void InitPrimitives();

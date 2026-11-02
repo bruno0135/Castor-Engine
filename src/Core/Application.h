@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vector>
+#include <memory>
 #include "Globals.h"
 
 class Module;
@@ -10,6 +11,7 @@ class ModuleCamera;
 class ModuleRender;
 class ModuleEditor;
 class ModuleModelLoader;
+class GameObject;
 
 class Application {
 public:
@@ -19,6 +21,11 @@ public:
     bool Init();
     UpdateStatus Update();
     bool CleanUp();
+
+    // Scene & Hierarchy management
+    GameObject* GetRootGameObject() const { return rootGameObject.get(); }
+    GameObject* GetSelectedGameObject() const { return selectedGameObject; }
+    void SetSelectedGameObject(GameObject* go) { selectedGameObject = go; }
 
 public:
     ModuleWindow* window = nullptr;
@@ -30,6 +37,8 @@ public:
 
 private:
     std::vector<Module*> modules;
+    std::unique_ptr<GameObject> rootGameObject;
+    GameObject* selectedGameObject = nullptr;
 };
 
 extern Application* App;

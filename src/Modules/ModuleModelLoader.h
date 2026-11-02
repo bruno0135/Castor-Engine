@@ -7,6 +7,9 @@
 #include <vector>
 #include <glm/glm.hpp>
 
+class GameObject;
+class Texture;
+
 // Forward declarations to keep Assimp types lightweight
 struct aiNode;
 struct aiMesh;
@@ -26,6 +29,10 @@ struct LoadedModel {
     std::vector<std::shared_ptr<Mesh>> meshes;
     ModelNode rootNode;
 
+    // Associated scene GameObject hierarchy and diffuse texture
+    GameObject* modelGameObject = nullptr;
+    std::shared_ptr<Texture> diffuseTexture = nullptr;
+
     size_t totalVertices = 0;
     size_t totalFaces = 0;
     size_t totalIndices = 0;
@@ -39,11 +46,14 @@ public:
     bool Init() override;
     bool CleanUp() override;
 
-    // Load a 3D model file (FBX, OBJ, etc.) using Assimp
+    // Load a 3D model file (FBX, OBJ, etc.) using Assimp and instantiate GameObjects in the scene
     bool LoadModel(const std::string& filePath);
 
     // Get the most recently loaded model
     const std::shared_ptr<LoadedModel>& GetCurrentModel() const { return currentModel; }
+
+    // Get the root GameObject of the current model in the scene hierarchy
+    GameObject* GetModelGameObject() const { return currentModel ? currentModel->modelGameObject : nullptr; }
 
     // Get all loaded models
     const std::vector<std::shared_ptr<LoadedModel>>& GetLoadedModels() const { return loadedModels; }
@@ -52,12 +62,17 @@ public:
     const std::string& GetAssimpVersion() const { return assimpVersion; }
     const std::string& GetDevILVersion() const { return devilVersion; }
 
-    // Clear all loaded models
+    // Clear all loaded models and their scene GameObjects
     void ClearModels();
 
 private:
     void ProcessNode(const aiNode* node, const aiScene* scene, ModelNode& outNode, LoadedModel& model, int depth);
     std::shared_ptr<Mesh> ProcessMesh(const aiMesh* mesh, const aiScene* scene, size_t meshIndex);
+
+    // Build hierarchical GameObjects for each node/mesh in the model
+    GameObject* BuildGameObjectHierarchy(const aiNode* node, const aiScene* scene, GameObject* parentGO,
+                                         const std::vector<std::shared_ptr<Mesh>>& meshes,
+                                         std::shared_ptr<Texture> texture);
 
 private:
     std::shared_ptr<LoadedModel> currentModel = nullptr;

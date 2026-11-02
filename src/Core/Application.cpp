@@ -1,4 +1,5 @@
 #include "Application.h"
+#include "Scene/GameObject.h"
 #include "Modules/ModuleWindow.h"
 #include "Modules/ModuleInput.h"
 #include "Modules/ModuleCamera.h"
@@ -29,6 +30,12 @@ Application::Application() {
 }
 
 Application::~Application() {
+    if (rootGameObject) {
+        rootGameObject->CleanUp();
+        rootGameObject.reset();
+    }
+    selectedGameObject = nullptr;
+
     for (auto it = modules.rbegin(); it != modules.rend(); ++it) {
         delete *it;
     }
@@ -38,6 +45,10 @@ Application::~Application() {
 
 bool Application::Init() {
     LOG("Initializing Castor Engine...");
+
+    // Create scene root GameObject
+    rootGameObject = std::make_unique<GameObject>("Scene");
+    rootGameObject->Init();
 
     // Init order: window and render first (OpenGL context), then modelLoader (Assimp & DevIL), input, camera, editor
     // This is different from the update order because editor->Init() needs the GL context from render
@@ -64,7 +75,12 @@ UpdateStatus Application::Update() {
         }
     }
 
-    // 2. Update
+    // 2. Scene Graph Update
+    if (rootGameObject) {
+        rootGameObject->Update();
+    }
+
+    // 3. Module Update
     for (Module* mod : modules) {
         status = mod->Update();
         if (status != UPDATE_CONTINUE) {
@@ -72,7 +88,7 @@ UpdateStatus Application::Update() {
         }
     }
 
-    // 3. PostUpdate
+    // 4. PostUpdate
     for (Module* mod : modules) {
         status = mod->PostUpdate();
         if (status != UPDATE_CONTINUE) {
@@ -86,6 +102,12 @@ UpdateStatus Application::Update() {
 bool Application::CleanUp() {
     LOG("Shutting down Castor Engine...");
     bool ret = true;
+
+    selectedGameObject = nullptr;
+    if (rootGameObject) {
+        rootGameObject->CleanUp();
+        rootGameObject.reset();
+    }
 
     // CleanUp in reverse order of initialization
     for (auto it = modules.rbegin(); it != modules.rend(); ++it) {
