@@ -54,7 +54,7 @@ public:
     const std::string& GetMeshName() const;
     void SetMeshName(const std::string& name);
 
-    // --- Normal Visualization Options (Task 2.6) ---
+    // --- Normal Visualization Options  ---
     bool showVertexNormals = false;
     bool showFaceNormals   = false;
     float normalLineLength = 0.15f;
@@ -82,6 +82,6 @@ private:
 
     bool ownsBuffers = false;
 
-    // Visualizador de normales (2.6)
+    // Visualizador de normales 
     std::unique_ptr<NormalVisualizer> normalVisualizer;
 };

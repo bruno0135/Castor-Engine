@@ -80,7 +80,7 @@ void ComponentMesh::SetMesh(std::shared_ptr<Mesh> newMesh) {
         LOG("[ComponentMesh] Mesh assigned: '{}' ({} verts, {} faces, VAO: {}, VBO: {}, EBO: {})",
             meshName, numVertices, numFaces, vao, vbo, ebo);
 
-        // Construir visualizador de normales (2.6)
+        // Construir visualizador de normales 
         if (!mesh->GetVertices().empty()) {
             normalVisualizer = std::make_unique<NormalVisualizer>();
             normalVisualizer->Build(*mesh);
@@ -187,7 +187,7 @@ void ComponentMesh::SetMeshName(const std::string& name) {
     }
 }
 
-// --- Normal Visualization (Task 2.6) ---
+// --- Normal Visualization  ---
 void ComponentMesh::DrawNormals(const glm::mat4& model,
                                 const glm::mat4& view,
                                 const glm::mat4& projection) const {

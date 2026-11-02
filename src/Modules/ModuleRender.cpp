@@ -229,7 +229,7 @@ bool ModuleRender::CleanUp() {
     return true;
 }
 
-// ─── Scene Graph Rendering (Task 2.5 + 2.6) ──────────────────────────────────
+// ─── Scene Graph Rendering  ──────────────────────────────────
 // Recorre el árbol de GameObjects y renderiza cada malla con su textura y normales.
 void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransform) {
     if (!go || !go->IsActive()) return;
@@ -279,7 +279,7 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
 
         meshComp->Draw();
 
-        // Dibuja normales si algún flag está activo (2.6)
+        // Dibuja normales si algún flag está activo 
         if (meshComp->showVertexNormals || meshComp->showFaceNormals) {
             glm::mat4 view = App->camera ? App->camera->GetViewMatrix() : glm::mat4(1.0f);
             glm::mat4 proj = App->camera ? App->camera->GetProjectionMatrix() : glm::mat4(1.0f);

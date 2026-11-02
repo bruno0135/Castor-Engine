@@ -172,7 +172,7 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
         }
     }
 
-    // 4. Instantiate GameObject hierarchy in the Scene: one GameObject per imported mesh (Task 2.5)
+    //  Instantiate GameObject hierarchy in the Scene: one GameObject per imported mesh 
     if (App && App->GetRootGameObject()) {
         GameObject* sceneRoot = App->GetRootGameObject();
         GameObject* modelGO = sceneRoot->CreateChild(model->name);
