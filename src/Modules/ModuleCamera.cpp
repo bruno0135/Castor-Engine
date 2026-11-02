@@ -1,3 +1,8 @@
+#include "Modules/ModuleRender.h"
+#include "Modules/ModuleModelLoader.h"
+#include "Scene/ComponentMesh.h"
+#include <imgui.h>
+#include <functional>
 #include "ModuleCamera.h"
 #include "Core/Application.h"
 #include "Modules/ModuleInput.h"
@@ -84,10 +89,101 @@ void ModuleCamera::Pan(float deltaX, float deltaY) {
     position += panDelta;
 }
 
-void ModuleCamera::Focus(const glm::vec3& focusTarget, float focusDistance) {
-    target = focusTarget;
-    distance = focusDistance;
-    Orbit(0.0f, 0.0f);
+void ModuleCamera::Focus(const glm::vec3& focusTarget, float focusDistance, bool smooth) {
+    if (!smooth) {
+        target = focusTarget;
+        distance = focusDistance;
+        isTransitioning = false;
+        Orbit(0.0f, 0.0f);
+        return;
+    }
+
+    startTarget = target;
+    destTarget = focusTarget;
+
+    startDistance = distance;
+    destDistance = focusDistance;
+
+    startPitch = pitch;
+    destPitch = std::clamp(pitch, 15.0f, 40.0f);
+
+    transitionTimer = 0.0f;
+    transitionDuration = 0.45f;
+    isTransitioning = true;
+}
+
+void ModuleCamera::FocusOnSelected(bool smooth) {
+    GameObject* selected = App ? App->GetSelectedGameObject() : nullptr;
+
+    if (!selected && App && App->modelLoader && App->modelLoader->GetModelGameObject()) {
+        selected = App->modelLoader->GetModelGameObject();
+    }
+
+    glm::mat4 baseMat = glm::mat4(1.0f);
+    if (App && App->render) {
+        baseMat = glm::translate(glm::mat4(1.0f), App->render->modelPosition);
+        baseMat = glm::rotate(baseMat, glm::radians(App->render->modelRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
+        baseMat = glm::rotate(baseMat, glm::radians(App->render->modelRotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
+        baseMat = glm::rotate(baseMat, glm::radians(App->render->modelRotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
+        baseMat = glm::scale(baseMat, App->render->modelScale);
+    }
+
+    glm::vec3 minBounds(1e9f);
+    glm::vec3 maxBounds(-1e9f);
+    bool hasGeometry = false;
+
+    std::function<void(GameObject*)> calcBounds = [&](GameObject* go) {
+        if (!go) return;
+        glm::mat4 goWorldMat = baseMat * go->GetTransform()->GetGlobalMatrix();
+
+        if (auto* mc = go->GetComponent<ComponentMesh>()) {
+            if (mc->GetMesh()) {
+                const auto& verts = mc->GetMesh()->GetVertices();
+                for (const auto& v : verts) {
+                    glm::vec3 worldV = glm::vec3(goWorldMat * glm::vec4(v.position, 1.0f));
+                    minBounds = glm::min(minBounds, worldV);
+                    maxBounds = glm::max(maxBounds, worldV);
+                    hasGeometry = true;
+                }
+            }
+        }
+        for (const auto& child : go->GetChildren()) {
+            calcBounds(child.get());
+        }
+    };
+
+    if (selected) {
+        calcBounds(selected);
+    } else if (App && App->GetRootGameObject()) {
+        calcBounds(App->GetRootGameObject());
+    }
+
+    glm::vec3 focusCenter(0.0f, 1.0f, 0.0f);
+    float focusDist = 5.0f;
+
+    if (hasGeometry && minBounds.x < maxBounds.x) {
+        focusCenter = (minBounds + maxBounds) * 0.5f;
+        glm::vec3 size = maxBounds - minBounds;
+        float radius = glm::length(size) * 0.5f;
+        if (radius < 0.2f) radius = 1.0f;
+
+        float halfFovRad = glm::radians(fov * 0.5f);
+        focusDist = (radius / std::sin(halfFovRad)) * 1.25f;
+        focusDist = std::clamp(focusDist, 1.5f, 100.0f);
+
+        std::string objName = selected ? selected->GetName() : "Scene";
+        LOG("[Camera] Focus: Centering on '{}' [Pos: ({:.2f}, {:.2f}, {:.2f}), Dist: {:.2f}]",
+            objName, focusCenter.x, focusCenter.y, focusCenter.z, focusDist);
+    } else {
+        if (App && App->render) {
+            focusCenter = App->render->modelPosition;
+            focusDist = 6.0f;
+        }
+        LOG("[Camera] Focus: Fallback on center [Pos: ({:.2f}, {:.2f}, {:.2f}), Dist: {:.2f}]",
+            focusCenter.x, focusCenter.y, focusCenter.z, focusDist);
+    }
+
+    Focus(focusCenter, focusDist, smooth);
 }
 
 UpdateStatus ModuleCamera::Update() {
@@ -106,6 +202,39 @@ UpdateStatus ModuleCamera::Update() {
 
     glm::vec2 mouseDelta = App->input->GetMouseDelta();
     float wheel = App->input->GetMouseWheel();
+
+    // Tecla 'F' para Focus (Task 3.2): Centrar y encuadrar suavemente hacia el GameObject seleccionado
+    bool fPressed = App->input->IsKeyPressed(SDL_SCANCODE_F) ||
+                    (ImGui::GetCurrentContext() != nullptr && ImGui::IsKeyPressed(ImGuiKey_F, false));
+    bool isTyping = (ImGui::GetCurrentContext() != nullptr) && ImGui::GetIO().WantTextInput;
+
+    if (fPressed && !isTyping) {
+        LOG("[Camera] 'F' key pressed -> focusing on target");
+        FocusOnSelected(true);
+    }
+
+    // Cancelar transición suave si el usuario interacciona manualmente con la cámara
+    if (isFreeLooking || isOrbiting || isPanning || (viewportHovered && wheel != 0.0f)) {
+        isTransitioning = false;
+    }
+
+    // Procesar animación suave de enfoque
+    if (isTransitioning) {
+        transitionTimer += dt;
+        float t = std::clamp(transitionTimer / transitionDuration, 0.0f, 1.0f);
+        // SmoothStep: 3t^2 - 2t^3
+        float smoothT = t * t * (3.0f - 2.0f * t);
+
+        target = glm::mix(startTarget, destTarget, smoothT);
+        distance = glm::mix(startDistance, destDistance, smoothT);
+        pitch = glm::mix(startPitch, destPitch, smoothT);
+
+        Orbit(0.0f, 0.0f);
+
+        if (t >= 1.0f) {
+            isTransitioning = false;
+        }
+    }
 
     // 1. Rueda del ratón: Zoom in / zoom out hacia el objetivo (si el ratón está sobre el viewport)
     if (viewportHovered && wheel != 0.0f) {

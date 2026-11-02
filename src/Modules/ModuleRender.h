@@ -57,23 +57,11 @@ public:
         None
     };
 
-    enum class TextureTarget {
-        AllObjects = 0,
-        CubeIndexed,
-        CubeArrays,
-        Sphere,
-        Pyramid,
-        Cylinder,
-        ImportedModel
-    };
-
     TextureMode textureMode = TextureMode::DiffuseTexture;
-    TextureTarget textureTarget = TextureTarget::AllObjects;
     std::shared_ptr<class Texture> activeTexture = nullptr;
     bool textureEnabled = true;
 
-    // Primitives and transforms
-    PrimitiveType selectedPrimitive = PrimitiveType::ImportedModel;
+    // Model transform (GLM)
     glm::vec3 modelPosition{0.0f, 0.0f, 0.0f};
     glm::vec3 modelRotation{0.0f, 0.0f, 0.0f};
     glm::vec3 modelScale{1.0f, 1.0f, 1.0f};
@@ -93,9 +81,4 @@ private:
     std::unique_ptr<Shader> defaultShader;
 
     std::shared_ptr<Mesh> gridMesh;
-    std::shared_ptr<Mesh> cubeIndexedMesh;
-    std::shared_ptr<Mesh> cubeArraysMesh;
-    std::shared_ptr<Mesh> sphereMesh;
-    std::shared_ptr<Mesh> pyramidMesh;
-    std::shared_ptr<Mesh> cylinderMesh;
 };

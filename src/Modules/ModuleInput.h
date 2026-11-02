@@ -1,3 +1,4 @@
+#include <vector>
 #pragma once
 
 #include "Core/Module.h"
@@ -13,6 +14,7 @@ public:
     bool CleanUp() override;
 
     bool IsKeyDown(int scancode) const;
+    bool IsKeyPressed(int scancode) const;
     bool IsMouseButtonDown(int button) const;
     bool IsLeftMouseDown() const { return IsMouseButtonDown(1); }
     bool IsMiddleMouseDown() const { return IsMouseButtonDown(2); }
@@ -26,4 +28,6 @@ private:
     glm::vec2 mousePos{0.0f, 0.0f};
     glm::vec2 mouseDelta{0.0f, 0.0f};
     float mouseWheel = 0.0f;
+    std::vector<bool> prevKeyboardState;
+    std::vector<bool> currentKeyboardState;
 };

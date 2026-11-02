@@ -84,14 +84,8 @@ bool ModuleRender::Init() {
 }
 
 void ModuleRender::InitPrimitives() {
-    LOG("Generating 3D Primitive Library (Grid, Cube, Sphere, Pyramid, Cylinder)...");
-    gridMesh        = PrimitiveLibrary::CreateGrid(25, 1.0f);
-    cubeIndexedMesh = PrimitiveLibrary::CreateCubeIndexed(1.5f);
-    cubeArraysMesh  = PrimitiveLibrary::CreateCubeArrays(1.5f);
-    sphereMesh      = PrimitiveLibrary::CreateSphere(1.0f, 32, 32);
-    pyramidMesh     = PrimitiveLibrary::CreatePyramid(1.5f, 1.8f);
-    cylinderMesh    = PrimitiveLibrary::CreateCylinder(0.8f, 1.8f, 32);
-    LOG("Primitive Library initialized successfully.");
+    LOG("Generating 3D Grid floor...");
+    gridMesh = PrimitiveLibrary::CreateGrid(25, 1.0f);
 }
 
 UpdateStatus ModuleRender::PreUpdate() {
@@ -173,13 +167,7 @@ void ModuleRender::RenderScene() {
         defaultShader->SetInt("diffuseTexture", 0);
     }
 
-    auto applyTextureFor = [&](TextureTarget target) {
-        bool shouldTexture = textureEnabled && hasValidTexture &&
-            (textureTarget == TextureTarget::AllObjects || textureTarget == target);
-        defaultShader->SetBool("useTexture", shouldTexture);
-    };
-
-    // 3. Draw Primitives
+    // 3. Matriz de transformación del modelo 3D (Posición, Rotación, Escala)
     glm::mat4 model = glm::mat4(1.0f);
     model = glm::translate(model, modelPosition);
     model = glm::rotate(model, glm::radians(modelRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
@@ -187,100 +175,8 @@ void ModuleRender::RenderScene() {
     model = glm::rotate(model, glm::radians(modelRotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
     model = glm::scale(model, modelScale);
 
-    if (selectedPrimitive == PrimitiveType::AllPrimitives) {
-        // Draw showcase scene with all primitives on the grid
-        auto drawObject = [&](const std::shared_ptr<Mesh>& mesh, const glm::vec3& pos, const glm::vec3& rot, const glm::vec3& scl, TextureTarget target, bool useArrays = false) {
-            glm::mat4 m = glm::mat4(1.0f);
-            m = glm::translate(m, pos);
-            m = glm::rotate(m, glm::radians(rot.x), glm::vec3(1.0f, 0.0f, 0.0f));
-            m = glm::rotate(m, glm::radians(rot.y), glm::vec3(0.0f, 1.0f, 0.0f));
-            m = glm::rotate(m, glm::radians(rot.z), glm::vec3(0.0f, 0.0f, 1.0f));
-            m = glm::scale(m, scl);
-            defaultShader->SetMat4("model_matrix", m);
-            applyTextureFor(target);
-            if (useArrays) mesh->DrawArrays();
-            else mesh->Draw();
-        };
-
-        // Red Cube (Arrays)
-        if (cubeArraysMesh) {
-            drawObject(cubeArraysMesh, glm::vec3(-3.0f, 0.75f, 0.0f) + modelPosition, modelRotation, modelScale, TextureTarget::CubeArrays, true);
-        }
-        // Cube (Indexed)
-        if (cubeIndexedMesh) {
-            drawObject(cubeIndexedMesh, glm::vec3(0.0f, 0.75f, 0.0f) + modelPosition, modelRotation, modelScale, TextureTarget::CubeIndexed);
-        }
-        // Sphere
-        if (sphereMesh) {
-            drawObject(sphereMesh, glm::vec3(3.0f, 1.0f, 0.0f) + modelPosition, modelRotation, modelScale, TextureTarget::Sphere);
-        }
-        // Pyramid
-        if (pyramidMesh) {
-            drawObject(pyramidMesh, glm::vec3(-2.0f, 0.9f, -3.0f) + modelPosition, modelRotation, modelScale, TextureTarget::Pyramid);
-        }
-        // Cylinder
-        if (cylinderMesh) {
-            drawObject(cylinderMesh, glm::vec3(2.0f, 0.9f, -3.0f) + modelPosition, modelRotation, modelScale, TextureTarget::Cylinder);
-        }
-
-        // Also render imported model if loaded in showcase scene
-        if (App->modelLoader && App->modelLoader->GetCurrentModel()) {
-            glm::mat4 m = glm::mat4(1.0f);
-            m = glm::translate(m, glm::vec3(0.0f, 0.0f, 2.5f) + modelPosition);
-            m = glm::rotate(m, glm::radians(modelRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
-            m = glm::rotate(m, glm::radians(modelRotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
-            m = glm::rotate(m, glm::radians(modelRotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
-            m = glm::scale(m, modelScale);
-            defaultShader->SetMat4("model_matrix", m);
-            applyTextureFor(TextureTarget::ImportedModel);
-            for (const auto& mesh : App->modelLoader->GetCurrentModel()->meshes) {
-                if (mesh) mesh->Draw();
-            }
-        }
-    } else {
-        // Single primitive inspection
-        defaultShader->SetMat4("model_matrix", model);
-
-        TextureTarget currentTarget = TextureTarget::AllObjects;
-        switch (selectedPrimitive) {
-        case PrimitiveType::CubeIndexed:   currentTarget = TextureTarget::CubeIndexed; break;
-        case PrimitiveType::CubeArrays:    currentTarget = TextureTarget::CubeArrays; break;
-        case PrimitiveType::Sphere:        currentTarget = TextureTarget::Sphere; break;
-        case PrimitiveType::Pyramid:       currentTarget = TextureTarget::Pyramid; break;
-        case PrimitiveType::Cylinder:      currentTarget = TextureTarget::Cylinder; break;
-        case PrimitiveType::ImportedModel: currentTarget = TextureTarget::ImportedModel; break;
-        default: break;
-        }
-
-        applyTextureFor(currentTarget);
-
-        switch (selectedPrimitive) {
-        case PrimitiveType::CubeIndexed:
-            if (cubeIndexedMesh) cubeIndexedMesh->DrawElements();
-            break;
-        case PrimitiveType::CubeArrays:
-            if (cubeArraysMesh) cubeArraysMesh->DrawArrays();
-            break;
-        case PrimitiveType::Sphere:
-            if (sphereMesh) sphereMesh->Draw();
-            break;
-        case PrimitiveType::Pyramid:
-            if (pyramidMesh) pyramidMesh->Draw();
-            break;
-        case PrimitiveType::Cylinder:
-            if (cylinderMesh) cylinderMesh->Draw();
-            break;
-        case PrimitiveType::ImportedModel:
-            // El modelo se dibuja estructurado en el Scene Graph (paso 4)
-            break;
-
-        default:
-            break;
-        }
-    }
-
-    // 4. Render Scene Graph (modelos importados como GameObjects, con normales)
-    if (App->GetRootGameObject() && selectedPrimitive == PrimitiveType::ImportedModel) {
+    // 4. Render Scene Graph: Únicamente el modelo 3D importado con sus mallas, texturas y normales
+    if (App->GetRootGameObject()) {
         glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
         RenderSceneGraph(App->GetRootGameObject(), model);
     }
@@ -311,11 +207,7 @@ UpdateStatus ModuleRender::PostUpdate() {
 bool ModuleRender::CleanUp() {
     LOG("Cleaning up Render Module");
     activeTexture.reset();
-    cubeIndexedMesh.reset();
-    cubeArraysMesh.reset();
-    sphereMesh.reset();
-    pyramidMesh.reset();
-    cylinderMesh.reset();
+    gridMesh.reset();
     defaultShader.reset();
     framebuffer.reset();
 
@@ -342,10 +234,8 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
     if (meshComp && meshComp->IsActive()) {
         defaultShader->SetMat4("model_matrix", worldMat);
 
-        // Aplicar textura según modo y destino configurados
-        bool shouldTexture = textureEnabled &&
-            (textureTarget == TextureTarget::AllObjects || textureTarget == TextureTarget::ImportedModel) &&
-            (textureMode != TextureMode::None);
+        // Aplicar textura según modo configurado
+        bool shouldTexture = textureEnabled && (textureMode != TextureMode::None);
 
         GLuint tid = 0;
         if (shouldTexture) {

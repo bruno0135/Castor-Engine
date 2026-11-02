@@ -282,8 +282,16 @@ void ModuleEditor::RenderViewportPanel() {
         }
 
         // Camera interaction on viewport (handled in ModuleCamera::Update)
+        bool hovered = ImGui::IsItemHovered();
         if (App->camera) {
-            App->camera->SetViewportHovered(ImGui::IsItemHovered());
+            App->camera->SetViewportHovered(hovered);
+        }
+
+        // Tecla F directa cuando el cursor está sobre el Viewport o la ventana tiene el foco
+        if ((hovered || ImGui::IsWindowFocused()) && ImGui::IsKeyPressed(ImGuiKey_F, false) && !ImGui::GetIO().WantTextInput) {
+            if (App->camera) {
+                App->camera->FocusOnSelected(true);
+            }
         }
     }
 
@@ -372,28 +380,13 @@ void ModuleEditor::RenderInspectorPanel() {
     ImGui::Begin("Primitive Inspector", &showInspector);
 
     if (App->render && ImGui::BeginTabBar("InspectorTabBar", ImGuiTabBarFlags_None)) {
-        // ================= TAB 1: 3D PRIMITIVES & TRANSFORM =================
-        if (ImGui::BeginTabItem("3D Primitives")) {
+        // ================= TAB 1: MODEL TRANSFORM =================
+        if (ImGui::BeginTabItem("Transform")) {
             ImGui::Spacing();
-            ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "Geometry Library");
+            ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "Escena y Transformacion del Modelo");
             ImGui::Separator();
 
-            const char* primitiveNames[] = {
-                "All Primitives (Showcase Scene)",
-                "Cube (Indexed - 8 Vertices)",
-                "Cube (Arrays - 36 Vertices)",
-                "Sphere (UV Sphere)",
-                "Pyramid (Square Base)",
-                "Cylinder",
-                "Imported Model (Assimp)"
-            };
-
-            int currentPrim = static_cast<int>(App->render->selectedPrimitive);
-            if (ImGui::Combo("Select Shape", &currentPrim, primitiveNames, IM_ARRAYSIZE(primitiveNames))) {
-                App->render->selectedPrimitive = static_cast<PrimitiveType>(currentPrim);
-            }
-
-            ImGui::Checkbox("Show 3D Grid & Axes", &App->render->showGrid);
+            ImGui::Checkbox("Mostrar Cuadricula 3D (Grid Floor)", &App->render->showGrid);
 
             ImGui::Spacing();
             ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "Model Transform (GLM)");
@@ -447,15 +440,46 @@ void ModuleEditor::RenderInspectorPanel() {
                 ImGui::BulletText("Indices:  %zu", model->totalIndices);
 
                 ImGui::Spacing();
-                if (ImGui::TreeNode("Model Meshes Hierarchy")) {
-                    for (size_t i = 0; i < model->meshes.size(); ++i) {
-                        const auto& m = model->meshes[i];
-                        if (m) {
-                            ImGui::BulletText("[%zu] %s: %zu verts, %zu faces",
-                                              i, m->GetName().c_str(), m->GetVertexCount(), m->GetFaceCount());
+                if (ImGui::TreeNodeEx("Model & Scene Hierarchy", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    std::function<void(GameObject*)> drawNode = [&](GameObject* go) {
+                        if (!go) return;
+                        bool isSelected = (App->GetSelectedGameObject() == go);
+                        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+                        if (isSelected) flags |= ImGuiTreeNodeFlags_Selected;
+                        if (go->GetChildren().empty()) flags |= ImGuiTreeNodeFlags_Leaf;
+
+                        bool nodeOpen = ImGui::TreeNodeEx(go->GetName().c_str(), flags);
+                        if (ImGui::IsItemClicked()) {
+                            App->SetSelectedGameObject(go);
+                        }
+                        if (nodeOpen) {
+                            for (const auto& child : go->GetChildren()) {
+                                drawNode(child.get());
+                            }
+                            ImGui::TreePop();
+                        }
+                    };
+
+                    if (model->modelGameObject) {
+                        drawNode(model->modelGameObject);
+                    } else if (App->GetRootGameObject()) {
+                        for (const auto& child : App->GetRootGameObject()->GetChildren()) {
+                            drawNode(child.get());
                         }
                     }
                     ImGui::TreePop();
+                }
+
+                ImGui::Spacing();
+                if (App->GetSelectedGameObject()) {
+                    ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "[Seleccionado] %s", App->GetSelectedGameObject()->GetName().c_str());
+                    if (ImGui::Button("Enfocar Objeto Seleccionado [Tecla F]")) {
+                        if (App->camera) App->camera->FocusOnSelected(true);
+                    }
+                } else {
+                    if (ImGui::Button("Enfocar Modelo Completo [Tecla F]")) {
+                        if (App->camera) App->camera->FocusOnSelected(true);
+                    }
                 }
 
                 ImGui::Spacing();
@@ -503,8 +527,8 @@ void ModuleEditor::RenderInspectorPanel() {
 
             ImGui::Spacing();
             if (ImGui::Button("Cargar test_cube.obj de prueba")) {
-                if (App->modelLoader && App->modelLoader->LoadModel("Assets/test_cube.obj")) {
-                    App->render->selectedPrimitive = PrimitiveType::ImportedModel;
+                if (App->modelLoader) {
+                    App->modelLoader->LoadModel("Assets/test_cube.obj");
                 }
             }
 
@@ -520,21 +544,7 @@ void ModuleEditor::RenderInspectorPanel() {
             // Toggle Textures globally
             ImGui::Checkbox("Habilitar Texturas en la Escena", &App->render->textureEnabled);
 
-            ImGui::Spacing();
-            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Aplicar Textura A (Objeto Destino):");
-            const char* targetNames[] = {
-                "Todos los Objetos de la Escena (All Objects)",
-                "Cubo (Indexado)",
-                "Cubo (Arrays)",
-                "Esfera (UV Sphere)",
-                "Piramide (Pyramid)",
-                "Cilindro (Cylinder)",
-                "Modelo Importado (FBX/OBJ)"
-            };
-            int curTarget = static_cast<int>(App->render->textureTarget);
-            if (ImGui::Combo("Objeto Destino##TargetCombo", &curTarget, targetNames, IM_ARRAYSIZE(targetNames))) {
-                App->render->textureTarget = static_cast<ModuleRender::TextureTarget>(curTarget);
-            }
+
 
             ImGui::Spacing();
             ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Modo de Textura:");

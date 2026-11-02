@@ -26,8 +26,10 @@ public:
     void Pan(float deltaX, float deltaY);
     void Reset();
 
-    // Focus on target (Task 3.1 / 3.2)
-    void Focus(const glm::vec3& focusTarget, float focusDistance = 5.0f);
+    // Focus & Framing (Task 3.1 & 3.2)
+    void Focus(const glm::vec3& focusTarget, float focusDistance = 5.0f, bool smooth = true);
+    void FocusOnSelected(bool smooth = true);
+    bool IsTransitioning() const { return isTransitioning; }
 
     // Viewport interaction flags
     void SetViewportHovered(bool hovered) { viewportHovered = hovered; }
@@ -61,4 +63,15 @@ public:
 
 private:
     uint64_t lastTicks = 0;
+
+    // Smooth transition state (Task 3.2)
+    bool isTransitioning = false;
+    float transitionTimer = 0.0f;
+    float transitionDuration = 0.45f;
+    glm::vec3 startTarget{0.0f};
+    glm::vec3 destTarget{0.0f};
+    float startDistance = 7.0f;
+    float destDistance = 5.0f;
+    float startPitch = 25.0f;
+    float destPitch = 25.0f;
 };

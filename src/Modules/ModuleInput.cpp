@@ -22,6 +22,20 @@ UpdateStatus ModuleInput::PreUpdate() {
     mouseDelta = {0.0f, 0.0f};
     mouseWheel = 0.0f;
 
+    int numKeys = 0;
+    const bool* keys = SDL_GetKeyboardState(&numKeys);
+    if (keys && numKeys > 0) {
+        if (prevKeyboardState.size() != static_cast<size_t>(numKeys)) {
+            prevKeyboardState.assign(numKeys, false);
+            currentKeyboardState.assign(numKeys, false);
+        } else {
+            prevKeyboardState = currentKeyboardState;
+        }
+        for (int i = 0; i < numKeys; ++i) {
+            currentKeyboardState[i] = keys[i];
+        }
+    }
+
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         ImGui_ImplSDL3_ProcessEvent(&event);
@@ -65,11 +79,7 @@ UpdateStatus ModuleInput::PreUpdate() {
                 if (ext == ".fbx" || ext == ".obj" || ext == ".dae" || ext == ".blend" || ext == ".3ds" || ext == ".ply" || ext == ".stl" || ext == ".gltf" || ext == ".glb") {
                     LOG("[Drag & Drop] Detected 3D model file ('{}'). Importing via Assimp...", ext);
                     if (App->modelLoader) {
-                        if (App->modelLoader->LoadModel(filePath)) {
-                            if (App->render) {
-                                App->render->selectedPrimitive = PrimitiveType::ImportedModel;
-                            }
-                        }
+                        App->modelLoader->LoadModel(filePath);
                     }
                 } else if (ext == ".png" || ext == ".dds" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp") {
                     LOG("[Drag & Drop] Detected texture file: '{}'", filePath);
@@ -98,6 +108,13 @@ UpdateStatus ModuleInput::PreUpdate() {
 bool ModuleInput::IsKeyDown(int scancode) const {
     const bool* state = SDL_GetKeyboardState(nullptr);
     return state && state[scancode];
+}
+
+bool ModuleInput::IsKeyPressed(int scancode) const {
+    if (scancode >= 0 && scancode < static_cast<int>(currentKeyboardState.size())) {
+        return currentKeyboardState[scancode] && !prevKeyboardState[scancode];
+    }
+    return false;
 }
 
 bool ModuleInput::IsMouseButtonDown(int button) const {

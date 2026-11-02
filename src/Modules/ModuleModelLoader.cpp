@@ -165,7 +165,6 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
     model->diffuseTexture = modelTexture;
 
     if (App && App->render) {
-        App->render->selectedPrimitive = PrimitiveType::ImportedModel;
         if (modelTexture) {
             App->render->activeTexture = modelTexture;
             App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;

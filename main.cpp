@@ -1,3 +1,4 @@
+#include "Modules/ModuleCamera.h"
 #include "Core/Application.h"
 #include "Scene/GameObject.h"
 #include "Scene/ComponentTransform.h"
@@ -315,6 +316,31 @@ static int RunTests() {
         assert(texComp->GetHeight() == 0);
         assert(texComp->GetPath().empty());
         assert(texComp->useCheckerboard == false);
+
+        std::cout << " OK!" << std::endl;
+    }
+
+    // Test 7: Camera Focus & Framing (Task 3.2)
+    {
+        std::cout << "[TEST 7] ModuleCamera Focus & Smooth Framing (Task 3.2)..." << std::flush;
+        ModuleCamera cam;
+        cam.Init();
+
+        // Check initial state
+        assert(NearlyEqual(cam.target, glm::vec3(0.0f, 1.0f, 0.0f)));
+        assert(NearlyEqual(cam.distance, 7.0f));
+
+        // Instant focus
+        glm::vec3 newTarget(10.0f, 5.0f, -2.0f);
+        cam.Focus(newTarget, 4.0f, false);
+        assert(NearlyEqual(cam.target, newTarget));
+        assert(NearlyEqual(cam.distance, 4.0f));
+        assert(!cam.IsTransitioning());
+
+        // Smooth focus initialization
+        glm::vec3 smoothTarget(0.0f, 2.0f, 0.0f);
+        cam.Focus(smoothTarget, 6.0f, true);
+        assert(cam.IsTransitioning());
 
         std::cout << " OK!" << std::endl;
     }
