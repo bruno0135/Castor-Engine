@@ -14,6 +14,10 @@ public:
 
     bool IsKeyDown(int scancode) const;
     bool IsMouseButtonDown(int button) const;
+    bool IsLeftMouseDown() const { return IsMouseButtonDown(1); }
+    bool IsMiddleMouseDown() const { return IsMouseButtonDown(2); }
+    bool IsRightMouseDown() const { return IsMouseButtonDown(3); }
+
     glm::vec2 GetMousePos() const { return mousePos; }
     glm::vec2 GetMouseDelta() const { return mouseDelta; }
     float GetMouseWheel() const { return mouseWheel; }

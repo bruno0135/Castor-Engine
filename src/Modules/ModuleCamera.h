@@ -3,6 +3,7 @@
 #include "Core/Module.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <cstdint>
 
 class ModuleCamera : public Module {
 public:
@@ -18,15 +19,23 @@ public:
     void SetAspectRatio(float aspect) { aspectRatio = aspect; }
     float GetAspectRatio() const { return aspectRatio; }
 
+    // Core camera actions
     void Orbit(float deltaYaw, float deltaPitch);
+    void FreeLook(float deltaYaw, float deltaPitch);
     void Zoom(float deltaDistance);
     void Pan(float deltaX, float deltaY);
-
     void Reset();
 
+    // Focus on target (Task 3.1 / 3.2)
+    void Focus(const glm::vec3& focusTarget, float focusDistance = 5.0f);
+
+    // Viewport interaction flags
+    void SetViewportHovered(bool hovered) { viewportHovered = hovered; }
+    bool IsInteracting() const { return isFreeLooking || isOrbiting || isPanning; }
+
 public:
-    glm::vec3 position{0.0f, 2.0f, 5.0f};
-    glm::vec3 target{0.0f, 0.0f, 0.0f};
+    glm::vec3 position{0.0f, 2.0f, 7.0f};
+    glm::vec3 target{0.0f, 1.0f, 0.0f};
     glm::vec3 up{0.0f, 1.0f, 0.0f};
 
     float fov = 60.0f;
@@ -35,9 +44,21 @@ public:
     float aspectRatio = 16.0f / 9.0f;
 
     // Orbit parameters
-    float distance = 6.0f;
-    float yaw = -90.0f;
-    float pitch = 20.0f;
+    float distance = 7.0f;
+    float yaw = 45.0f;
+    float pitch = 25.0f;
 
-    bool isInteracting = false;
+    // Movement speeds & sensitivities
+    float moveSpeed = 6.0f;
+    float mouseSensitivity = 0.25f;
+    float orbitSensitivity = 0.3f;
+    float zoomSpeed = 0.8f;
+
+    bool isFreeLooking = false;
+    bool isOrbiting = false;
+    bool isPanning = false;
+    bool viewportHovered = false;
+
+private:
+    uint64_t lastTicks = 0;
 };

@@ -281,20 +281,9 @@ void ModuleEditor::RenderViewportPanel() {
             ImGui::Image((ImTextureID)(intptr_t)texId, viewSize, ImVec2(0, 1), ImVec2(1, 0));
         }
 
-        // Camera interaction on viewport
-        if (ImGui::IsItemHovered() && App->camera && App->input) {
-            float wheel = App->input->GetMouseWheel();
-            if (wheel != 0.0f) {
-                App->camera->Zoom(wheel * 0.5f);
-            }
-
-            if (App->input->IsMouseButtonDown(1)) { // Left Click: Orbit
-                glm::vec2 delta = App->input->GetMouseDelta();
-                App->camera->Orbit(delta.x * 0.3f, -delta.y * 0.3f);
-            } else if (App->input->IsMouseButtonDown(3)) { // Right Click: Pan
-                glm::vec2 delta = App->input->GetMouseDelta();
-                App->camera->Pan(delta.x, delta.y);
-            }
+        // Camera interaction on viewport (handled in ModuleCamera::Update)
+        if (App->camera) {
+            App->camera->SetViewportHovered(ImGui::IsItemHovered());
         }
     }
 
