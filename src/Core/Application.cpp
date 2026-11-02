@@ -30,16 +30,18 @@ Application::Application() {
 }
 
 Application::~Application() {
-    if (rootGameObject) {
-        rootGameObject->CleanUp();
-        rootGameObject.reset();
-    }
-    selectedGameObject = nullptr;
+    CleanUp();
 
     for (auto it = modules.rbegin(); it != modules.rend(); ++it) {
         delete *it;
     }
     modules.clear();
+    window = nullptr;
+    render = nullptr;
+    input = nullptr;
+    camera = nullptr;
+    editor = nullptr;
+    modelLoader = nullptr;
     App = nullptr;
 }
 
@@ -100,20 +102,47 @@ UpdateStatus Application::Update() {
 }
 
 bool Application::CleanUp() {
+    if (isCleanedUp) return true;
+    isCleanedUp = true;
+
     LOG("Shutting down Castor Engine...");
     bool ret = true;
 
     selectedGameObject = nullptr;
+
+    // Shutdown in reverse dependency order:
+    // 1. Editor (ImGui backends must shut down while OpenGL context and window are alive)
+    if (editor) {
+        if (!editor->CleanUp()) ret = false;
+    }
+
+    // 2. Camera & Input
+    if (camera) {
+        if (!camera->CleanUp()) ret = false;
+    }
+    if (input) {
+        if (!input->CleanUp()) ret = false;
+    }
+
+    // 3. Scene Graph GameObjects (buffers, textures, shaders released while OpenGL context is alive)
     if (rootGameObject) {
         rootGameObject->CleanUp();
         rootGameObject.reset();
     }
 
-    // CleanUp in reverse order of initialization
-    for (auto it = modules.rbegin(); it != modules.rend(); ++it) {
-        if (!(*it)->CleanUp()) {
-            ret = false;
-        }
+    // 4. ModelLoader (releases cached models & textures while OpenGL context is alive)
+    if (modelLoader) {
+        if (!modelLoader->CleanUp()) ret = false;
+    }
+
+    // 5. Render (deletes shaders, FBOs, and destroys OpenGL context)
+    if (render) {
+        if (!render->CleanUp()) ret = false;
+    }
+
+    // 6. Window (destroys SDL window and quits SDL)
+    if (window) {
+        if (!window->CleanUp()) ret = false;
     }
 
     LOG("Castor Engine shut down cleanly.");

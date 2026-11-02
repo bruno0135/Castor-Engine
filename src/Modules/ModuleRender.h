@@ -86,4 +86,5 @@ private:
     std::unique_ptr<Shader> defaultShader;
 
     std::shared_ptr<Mesh> gridMesh;
+    bool isCleanedUp = false;
 };

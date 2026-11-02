@@ -39,6 +39,7 @@ private:
     std::vector<Module*> modules;
     std::unique_ptr<GameObject> rootGameObject;
     GameObject* selectedGameObject = nullptr;
+    bool isCleanedUp = false;
 };
 
 extern Application* App;

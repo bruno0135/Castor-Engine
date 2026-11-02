@@ -381,6 +381,8 @@ void ModuleModelLoader::ClearModels() {
 }
 
 bool ModuleModelLoader::CleanUp() {
+    if (isCleanedUp) return true;
+    isCleanedUp = true;
     LOG("Shutting down Model Loader & DevIL...");
     ClearModels();
     TextureLoader::CleanUp();

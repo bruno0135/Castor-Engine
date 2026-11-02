@@ -44,4 +44,5 @@ private:
     bool showConsole = true;
     bool showAbout = false;
     bool autoScrollConsole = true;
+    bool isCleanedUp = false;
 };

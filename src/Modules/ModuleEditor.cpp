@@ -1445,9 +1445,14 @@ UpdateStatus ModuleEditor::PostUpdate() {
 }
 
 bool ModuleEditor::CleanUp() {
+    if (isCleanedUp) return true;
+    isCleanedUp = true;
+
     LOG("Cleaning up Dear ImGui");
-    ImGui_ImplOpenGL3_Shutdown();
-    ImGui_ImplSDL3_Shutdown();
-    ImGui::DestroyContext();
+    if (ImGui::GetCurrentContext() != nullptr) {
+        ImGui_ImplOpenGL3_Shutdown();
+        ImGui_ImplSDL3_Shutdown();
+        ImGui::DestroyContext();
+    }
     return true;
 }

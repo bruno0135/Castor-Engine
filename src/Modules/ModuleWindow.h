@@ -40,4 +40,5 @@ private:
     int width = 1280;
     int height = 720;
     std::string title = "Castor Engine - OpenGL 4.6 (SDL3)";
+    bool isCleanedUp = false;
 };

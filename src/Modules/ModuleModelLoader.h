@@ -86,4 +86,5 @@ private:
 
     std::string assimpVersion;
     std::string devilVersion;
+    bool isCleanedUp = false;
 };

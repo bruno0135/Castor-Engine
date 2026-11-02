@@ -105,6 +105,9 @@ void ModuleWindow::SetOpacity(float opacity) {
 }
 
 bool ModuleWindow::CleanUp() {
+    if (isCleanedUp) return true;
+    isCleanedUp = true;
+
     if (window) {
         LOG("Destroying SDL Window");
         SDL_DestroyWindow(window);

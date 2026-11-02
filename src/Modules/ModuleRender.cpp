@@ -213,6 +213,9 @@ UpdateStatus ModuleRender::PostUpdate() {
 }
 
 bool ModuleRender::CleanUp() {
+    if (isCleanedUp) return true;
+    isCleanedUp = true;
+
     LOG("Cleaning up Render Module");
     activeTexture.reset();
     gridMesh.reset();
