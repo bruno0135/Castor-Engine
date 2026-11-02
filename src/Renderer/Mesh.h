@@ -3,7 +3,6 @@
 #include <glad/glad.h>
 #include <glm/glm.hpp>
 #include <vector>
-
 #include <string>
 
 struct Vertex {
@@ -39,6 +38,10 @@ public:
     size_t GetVertexCount() const { return vertexCount; }
     size_t GetIndexCount() const { return indexCount; }
     size_t GetFaceCount() const { return indexCount > 0 ? (indexCount / 3) : (vertexCount / 3); }
+
+    GLuint GetVAO() const { return vao; }
+    GLuint GetVBO() const { return vbo; }
+    GLuint GetEBO() const { return ebo; }
 
     const std::vector<Vertex>& GetVertices() const { return verticesData; }
     const std::vector<unsigned int>& GetIndices() const { return indicesData; }

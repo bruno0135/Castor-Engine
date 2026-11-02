@@ -2,35 +2,76 @@
 
 #include "Scene/Component.h"
 #include "Renderer/Mesh.h"
+#include <glad/glad.h>
 #include <memory>
+#include <string>
+#include <vector>
 
 class ComponentMesh : public Component {
 public:
     ComponentMesh(GameObject* owner);
     ComponentMesh(GameObject* owner, std::shared_ptr<Mesh> mesh);
-    ~ComponentMesh() override = default;
+    ComponentMesh(GameObject* owner, GLuint vao, GLuint vbo, GLuint ebo,
+                  unsigned int numVertices, unsigned int numIndices, unsigned int numFaces);
+    ~ComponentMesh() override;
 
+    // Component lifecycle
+    bool Init() override;
     void Update() override;
+    bool CleanUp() override;
 
-    // --- Mesh data ---
+    // --- OpenGL Buffers (VAO, VBO, EBO) ---
+    GLuint GetVAO() const { return vao; }
+    GLuint GetVBO() const { return vbo; }
+    GLuint GetEBO() const { return ebo; }
+
+    // --- Vertex and Face/Triangle Counts ---
+    unsigned int GetNumVertices() const { return numVertices; }
+    unsigned int GetNumIndices() const { return numIndices; }
+    unsigned int GetNumFaces() const { return numFaces; }
+    unsigned int GetNumTriangles() const { return numFaces; }
+
+    size_t GetVertexCount() const { return numVertices; }
+    size_t GetIndexCount() const { return numIndices; }
+    size_t GetFaceCount() const { return numFaces; }
+
+    // --- Rendering ---
+    // Binds VAO and calls glDrawElements (or glDrawArrays as fallback if non-indexed)
+    void Draw() const;
+
+    // --- Mesh & Buffer Assignment ---
     void SetMesh(std::shared_ptr<Mesh> mesh);
     Mesh* GetMesh() const { return mesh.get(); }
     std::shared_ptr<Mesh> GetMeshShared() const { return mesh; }
-    bool HasMesh() const { return mesh != nullptr; }
+    bool HasMesh() const { return mesh != nullptr || vao != 0; }
 
-    // --- Draw ---
-    void Draw() const;
+    void SetBuffers(GLuint vao, GLuint vbo, GLuint ebo,
+                    unsigned int numVertices, unsigned int numIndices, unsigned int numFaces);
+    void LoadBuffers(const std::vector<Vertex>& vertices, const std::vector<unsigned int>& indices = {});
 
-    // --- Mesh info ---
-    size_t GetVertexCount() const { return mesh ? mesh->GetVertexCount() : 0; }
-    size_t GetFaceCount() const { return mesh ? mesh->GetFaceCount() : 0; }
-    size_t GetIndexCount() const { return mesh ? mesh->GetIndexCount() : 0; }
+    const std::string& GetMeshName() const;
+    void SetMeshName(const std::string& name);
 
-    // --- Debug draw options ---
+    // --- Normal Visualization Options (Task 2.6) ---
     bool showVertexNormals = false;
     bool showFaceNormals = false;
     float normalLineLength = 0.15f;
 
 private:
+    void ResetBuffers();
+
     std::shared_ptr<Mesh> mesh;
+    std::string meshName{"Mesh"};
+
+    // OpenGL buffer identifiers
+    GLuint vao = 0;
+    GLuint vbo = 0;
+    GLuint ebo = 0;
+
+    // Geometry statistics
+    unsigned int numVertices = 0;
+    unsigned int numIndices = 0;
+    unsigned int numFaces = 0; // Number of triangles
+
+    bool ownsBuffers = false;
 };

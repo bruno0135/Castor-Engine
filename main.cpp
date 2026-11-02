@@ -1,6 +1,7 @@
 #include "Core/Application.h"
 #include "Scene/GameObject.h"
 #include "Scene/ComponentTransform.h"
+#include "Scene/ComponentMesh.h"
 #include <iostream>
 #include <cassert>
 #include <cmath>
@@ -28,7 +29,7 @@ public:
 
 static int RunTests() {
     std::cout << "========================================" << std::endl;
-    std::cout << " Running Castor Engine Unit Tests (2.2) " << std::endl;
+    std::cout << " Running Castor Engine Unit Tests (2.2, 2.3) " << std::endl;
     std::cout << "========================================" << std::endl;
 
     // Test 1: Component base lifecycle & owner reference
@@ -172,6 +173,71 @@ static int RunTests() {
 
         assert(NearlyEqual(t->GetPosition(), glm::vec3(7.0f, -3.0f, 12.0f)));
         assert(NearlyEqual(t->GetScale(), glm::vec3(3.0f, 3.0f, 3.0f)));
+        std::cout << " OK!" << std::endl;
+    }
+
+    // Test 5: ComponentMesh OpenGL buffers, vertex & triangle counts, and Draw()
+    {
+        std::cout << "[TEST 5] ComponentMesh buffers, vertex/triangle counts & Draw()..." << std::flush;
+        GameObject go("MeshEntity");
+        ComponentMesh* meshComp = go.AddComponent<ComponentMesh>();
+
+        assert(meshComp != nullptr);
+        assert(meshComp->GetOwner() == &go);
+        assert(meshComp->GetType() == ComponentType::Mesh);
+        assert(std::string(meshComp->GetTypeName()) == "Mesh");
+
+        // Initial state
+        assert(meshComp->GetVAO() == 0);
+        assert(meshComp->GetVBO() == 0);
+        assert(meshComp->GetEBO() == 0);
+        assert(meshComp->GetNumVertices() == 0);
+        assert(meshComp->GetNumIndices() == 0);
+        assert(meshComp->GetNumFaces() == 0);
+        assert(meshComp->GetNumTriangles() == 0);
+        assert(meshComp->HasMesh() == false);
+
+        // Assign OpenGL buffers directly
+        const GLuint mockVAO = 10;
+        const GLuint mockVBO = 20;
+        const GLuint mockEBO = 30;
+        const unsigned int vertCount = 24;
+        const unsigned int indexCount = 36;
+        const unsigned int faceCount = 12; // 36 / 3 triangles
+
+        meshComp->SetBuffers(mockVAO, mockVBO, mockEBO, vertCount, indexCount, faceCount);
+
+        assert(meshComp->GetVAO() == mockVAO);
+        assert(meshComp->GetVBO() == mockVBO);
+        assert(meshComp->GetEBO() == mockEBO);
+        assert(meshComp->GetNumVertices() == vertCount);
+        assert(meshComp->GetVertexCount() == vertCount);
+        assert(meshComp->GetNumIndices() == indexCount);
+        assert(meshComp->GetIndexCount() == indexCount);
+        assert(meshComp->GetNumFaces() == faceCount);
+        assert(meshComp->GetNumTriangles() == faceCount);
+        assert(meshComp->GetFaceCount() == faceCount);
+        assert(meshComp->HasMesh() == true);
+
+        // Name and normal debug properties
+        meshComp->SetMeshName("TestCube");
+        assert(meshComp->GetMeshName() == "TestCube");
+        assert(meshComp->showVertexNormals == false);
+        assert(meshComp->showFaceNormals == false);
+
+        // Draw safety check with inactive component (should early return without OpenGL error)
+        meshComp->SetActive(false);
+        meshComp->Draw();
+
+        // CleanUp resets buffers and counts
+        meshComp->CleanUp();
+        assert(meshComp->GetVAO() == 0);
+        assert(meshComp->GetVBO() == 0);
+        assert(meshComp->GetEBO() == 0);
+        assert(meshComp->GetNumVertices() == 0);
+        assert(meshComp->GetNumFaces() == 0);
+        assert(meshComp->HasMesh() == false);
+
         std::cout << " OK!" << std::endl;
     }
 
