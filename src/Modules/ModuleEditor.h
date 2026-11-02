@@ -3,6 +3,8 @@
 #include "Core/Module.h"
 #include <imgui.h>
 
+class GameObject;
+
 class ModuleEditor : public Module {
 public:
     ModuleEditor();
@@ -17,14 +19,18 @@ public:
 private:
     void RenderDockspace();
     void RenderViewportPanel();
+    void RenderHierarchyPanel();
+    void RenderInspectorPanel();
     void RenderSettingsPanel();
     void RenderHardwarePanel();
-    void RenderInspectorPanel();
     void RenderConsolePanel();
 
+    void RenderHierarchyNode(GameObject* go, const char* searchFilter, GameObject*& toDelete);
+
+    bool showHierarchy = true;
+    bool showInspector = true;
     bool showSettings = true;
     bool showHardware = true;
-    bool showInspector = true;
     bool showViewport = true;
     bool showConsole = true;
     bool autoScrollConsole = true;
