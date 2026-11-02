@@ -270,15 +270,18 @@ void ModuleRender::RenderScene() {
             if (cylinderMesh) cylinderMesh->Draw();
             break;
         case PrimitiveType::ImportedModel:
-            if (App->modelLoader && App->modelLoader->GetCurrentModel()) {
-                for (const auto& mesh : App->modelLoader->GetCurrentModel()->meshes) {
-                    if (mesh) mesh->Draw();
-                }
-            }
+            // El modelo se dibuja estructurado en el Scene Graph (paso 4)
             break;
+
         default:
             break;
         }
+    }
+
+    // 4. Render Scene Graph (modelos importados como GameObjects, con normales)
+    if (App->GetRootGameObject() && selectedPrimitive == PrimitiveType::ImportedModel) {
+        glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
+        RenderSceneGraph(App->GetRootGameObject());
     }
 
     defaultShader->Unuse();
@@ -358,6 +361,8 @@ void ModuleRender::RenderSceneGraph(GameObject* go) {
             glm::mat4 view = App->camera ? App->camera->GetViewMatrix() : glm::mat4(1.0f);
             glm::mat4 proj = App->camera ? App->camera->GetProjectionMatrix() : glm::mat4(1.0f);
             meshComp->DrawNormals(worldMat, view, proj);
+            // Re-activar el shader por defecto tras dibujar normales (usan su propio shader)
+            defaultShader->Use();
         }
 
         if (hasTexture) {

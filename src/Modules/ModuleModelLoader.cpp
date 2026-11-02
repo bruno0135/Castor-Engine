@@ -39,9 +39,15 @@ bool ModuleModelLoader::Init() {
     const std::vector<std::string> defaultPaths = {
         "Assets/BakerHouse.fbx",
         "Assets/baker_house.fbx",
+        "../../Assets/BakerHouse.fbx",
+        "../../Assets/baker_house.fbx",
+        "../Assets/BakerHouse.fbx",
+        "../Assets/baker_house.fbx",
         "Resources/BakerHouse.fbx",
         "Resources/baker_house.fbx",
-        "Assets/test_cube.obj"
+        "../../Resources/BakerHouse.fbx",
+        "Assets/test_cube.obj",
+        "../../Assets/test_cube.obj"
     };
 
     for (const auto& path : defaultPaths) {
@@ -135,7 +141,12 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
             (std::filesystem::path(model->directory) / "baker_house.png").string(),
             "Assets/Baker_house.png",
             "Assets/BakerHouse.png",
-            "Resources/Baker_house.png"
+            "../../Assets/Baker_house.png",
+            "../../Assets/BakerHouse.png",
+            "../Assets/Baker_house.png",
+            "../Assets/BakerHouse.png",
+            "Resources/Baker_house.png",
+            "../../Resources/Baker_house.png"
         };
 
         for (const auto& candidate : candidates) {
@@ -151,24 +162,38 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
 
     model->diffuseTexture = modelTexture;
 
-    if (App && App->render && modelTexture) {
-        App->render->activeTexture = modelTexture;
-        App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
-        App->render->textureEnabled = true;
+    if (App && App->render) {
+        App->render->selectedPrimitive = PrimitiveType::ImportedModel;
+        if (modelTexture) {
+            App->render->activeTexture = modelTexture;
+            App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
+            App->render->textureEnabled = true;
+        }
     }
 
-    // 4. Instantiate GameObject hierarchy in the Scene
+    // 4. Instantiate GameObject hierarchy in the Scene: one GameObject per imported mesh (Task 2.5)
     if (App && App->GetRootGameObject()) {
         GameObject* sceneRoot = App->GetRootGameObject();
         GameObject* modelGO = sceneRoot->CreateChild(model->name);
         model->modelGameObject = modelGO;
 
-        BuildGameObjectHierarchy(scene->mRootNode, scene, modelGO, model->meshes, model->diffuseTexture);
+        for (size_t i = 0; i < model->meshes.size(); ++i) {
+            const auto& mesh = model->meshes[i];
+            if (!mesh) continue;
+
+            std::string meshName = mesh->GetName().empty() ? fmt::format("Mesh_{}", i) : mesh->GetName();
+            GameObject* meshGO = modelGO->CreateChild(meshName);
+
+            // 3 componentes mínimos requeridos: Transform (creado por GameObject), Mesh, Texture
+            meshGO->AddComponent<ComponentMesh>(mesh);
+            meshGO->AddComponent<ComponentTexture>(model->diffuseTexture);
+        }
 
         if (!App->GetSelectedGameObject()) {
             App->SetSelectedGameObject(modelGO);
         }
-        LOG("[Scene] Instantiated GameObject hierarchy for '{}' under Scene root", model->name);
+        LOG("[Scene] Instantiated GameObject hierarchy for '{}' ({} mesh GameObjects) under Scene root",
+            model->name, model->meshes.size());
     }
 
     auto endTime = std::chrono::high_resolution_clock::now();

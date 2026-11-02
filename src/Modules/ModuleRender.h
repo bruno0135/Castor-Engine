@@ -73,7 +73,7 @@ public:
     bool textureEnabled = true;
 
     // Primitives and transforms
-    PrimitiveType selectedPrimitive = PrimitiveType::AllPrimitives;
+    PrimitiveType selectedPrimitive = PrimitiveType::ImportedModel;
     glm::vec3 modelPosition{0.0f, 0.0f, 0.0f};
     glm::vec3 modelRotation{0.0f, 0.0f, 0.0f};
     glm::vec3 modelScale{1.0f, 1.0f, 1.0f};

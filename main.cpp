@@ -7,6 +7,10 @@
 #include <cassert>
 #include <cmath>
 #include <string>
+#include <assimp/Importer.hpp>
+#include <assimp/scene.h>
+#include <assimp/postprocess.h>
+#include <functional>
 
 static bool NearlyEqual(float a, float b, float eps = 0.001f) {
     return std::abs(a - b) <= eps;

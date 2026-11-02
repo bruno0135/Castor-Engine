@@ -7,6 +7,9 @@
 #include "ModuleModelLoader.h"
 #include "Renderer/Texture.h"
 #include "Renderer/TextureLoader.h"
+#include "Scene/GameObject.h"
+#include "Scene/ComponentMesh.h"
+#include <functional>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_opengl3.h>
 #include <glad/glad.h>
@@ -464,6 +467,36 @@ void ModuleEditor::RenderInspectorPanel() {
                         }
                     }
                     ImGui::TreePop();
+                }
+
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::TextColored(ImVec4(1.0f, 0.4f, 1.0f, 1.0f), "Visualizador de Normales (Tarea 2.6):");
+                static bool allVertexNormals = false;
+                static bool allFaceNormals = false;
+                static float normalLength = 0.15f;
+
+                auto updateAllMeshNormals = [&](GameObject* go) {
+                    if (!go) return;
+                    std::function<void(GameObject*)> recurse = [&](GameObject* obj) {
+                        if (auto* meshComp = obj->GetComponent<ComponentMesh>()) {
+                            meshComp->showVertexNormals = allVertexNormals;
+                            meshComp->showFaceNormals = allFaceNormals;
+                            meshComp->normalLineLength = normalLength;
+                        }
+                        for (const auto& ch : obj->GetChildren()) recurse(ch.get());
+                    };
+                    recurse(go);
+                };
+
+                if (ImGui::Checkbox("Mostrar Normales de Vertice (Magenta)", &allVertexNormals)) {
+                    updateAllMeshNormals(App->GetRootGameObject());
+                }
+                if (ImGui::Checkbox("Mostrar Normales de Cara (Cyan)", &allFaceNormals)) {
+                    updateAllMeshNormals(App->GetRootGameObject());
+                }
+                if (ImGui::SliderFloat("Longitud Normales", &normalLength, 0.01f, 1.0f, "%.2f")) {
+                    updateAllMeshNormals(App->GetRootGameObject());
                 }
             } else {
                 ImGui::TextDisabled("(Ningun modelo 3D cargado)");
