@@ -31,12 +31,15 @@ void Mesh::CleanUp() {
 }
 
 void Mesh::Setup(const std::vector<Vertex>& vertices, const std::vector<unsigned int>& indices) {
+    std::vector<Vertex> copyVertices = vertices;
+    std::vector<unsigned int> copyIndices = indices;
+
     CleanUp();
 
-    verticesData = vertices;
-    indicesData = indices;
-    vertexCount = vertices.size();
-    indexCount = indices.size();
+    verticesData = std::move(copyVertices);
+    indicesData = std::move(copyIndices);
+    vertexCount = verticesData.size();
+    indexCount = indicesData.size();
 
     if (vertexCount == 0) return;
 

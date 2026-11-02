@@ -23,19 +23,19 @@ public:
     bool CleanUp() override;
 
     // --- OpenGL Buffers (VAO, VBO, EBO) ---
-    GLuint GetVAO() const { return vao; }
-    GLuint GetVBO() const { return vbo; }
-    GLuint GetEBO() const { return ebo; }
+    GLuint GetVAO() const { return mesh ? mesh->GetVAO() : vao; }
+    GLuint GetVBO() const { return mesh ? mesh->GetVBO() : vbo; }
+    GLuint GetEBO() const { return mesh ? mesh->GetEBO() : ebo; }
 
     // --- Vertex and Face/Triangle Counts ---
-    unsigned int GetNumVertices() const { return numVertices; }
-    unsigned int GetNumIndices() const { return numIndices; }
-    unsigned int GetNumFaces() const { return numFaces; }
-    unsigned int GetNumTriangles() const { return numFaces; }
+    unsigned int GetNumVertices() const { return mesh ? static_cast<unsigned int>(mesh->GetVertexCount()) : numVertices; }
+    unsigned int GetNumIndices() const { return mesh ? static_cast<unsigned int>(mesh->GetIndexCount()) : numIndices; }
+    unsigned int GetNumFaces() const { return mesh ? static_cast<unsigned int>(mesh->GetFaceCount()) : numFaces; }
+    unsigned int GetNumTriangles() const { return GetNumFaces(); }
 
-    size_t GetVertexCount() const { return numVertices; }
-    size_t GetIndexCount() const { return numIndices; }
-    size_t GetFaceCount() const { return numFaces; }
+    size_t GetVertexCount() const { return GetNumVertices(); }
+    size_t GetIndexCount() const { return GetNumIndices(); }
+    size_t GetFaceCount() const { return GetNumFaces(); }
 
     // --- Rendering ---
     // Binds VAO and calls glDrawElements (or glDrawArrays as fallback if non-indexed)

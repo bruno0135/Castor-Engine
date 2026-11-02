@@ -77,10 +77,12 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
     // Standard optimization and post-processing flags for real-time 3D rendering
     unsigned int flags = aiProcess_Triangulate |
                          aiProcess_GenSmoothNormals |
-                         aiProcess_FlipUVs |
                          aiProcess_JoinIdenticalVertices |
                          aiProcess_SortByPType |
                          aiProcess_ImproveCacheLocality;
+    if (flipUVs) {
+        flags |= aiProcess_FlipUVs;
+    }
 
     const aiScene* scene = importer.ReadFile(filePath, flags);
 
@@ -384,4 +386,46 @@ bool ModuleModelLoader::CleanUp() {
     ClearModels();
     TextureLoader::CleanUp();
     return true;
+}
+
+void ModuleModelLoader::SetFlipUVs(bool flip) {
+    if (flipUVs == flip) return;
+    flipUVs = flip;
+
+    LOG("[Assimp] Toggling UV V-axis flip: {}", flipUVs ? "Enabled (V inverted)" : "Disabled (Standard OpenGL)");
+
+    for (auto& model : loadedModels) {
+        if (!model) continue;
+        for (auto& mesh : model->meshes) {
+            if (!mesh) continue;
+            auto vertices = mesh->GetVertices();
+            auto indices = mesh->GetIndices();
+            for (auto& v : vertices) {
+                v.texCoords.y = 1.0f - v.texCoords.y;
+            }
+            mesh->Setup(vertices, indices);
+        }
+    }
+
+    if (App && App->GetRootGameObject()) {
+        std::function<void(GameObject*)> refresh = [&](GameObject* go) {
+            if (!go) return;
+            if (auto* mc = go->GetComponent<ComponentMesh>()) {
+                if (mc->GetMesh()) {
+                    auto meshShared = mc->GetMeshShared();
+                    bool vNorm = mc->showVertexNormals;
+                    bool fNorm = mc->showFaceNormals;
+                    float nLen = mc->normalLineLength;
+                    mc->SetMesh(meshShared);
+                    mc->showVertexNormals = vNorm;
+                    mc->showFaceNormals = fNorm;
+                    mc->normalLineLength = nLen;
+                }
+            }
+            for (const auto& child : go->GetChildren()) {
+                refresh(child.get());
+            }
+        };
+        refresh(App->GetRootGameObject());
+    }
 }

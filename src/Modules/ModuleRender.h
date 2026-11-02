@@ -82,7 +82,7 @@ public:
     float rotationSpeed = 30.0f; // degrees per second
 
     // Scene Graph Rendering
-    void RenderSceneGraph(GameObject* go);
+    void RenderSceneGraph(GameObject* go, const glm::mat4& baseTransform = glm::mat4(1.0f));
 
 private:
     void InitPrimitives();

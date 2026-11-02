@@ -494,6 +494,14 @@ void ModuleEditor::RenderInspectorPanel() {
             }
 
             ImGui::Spacing();
+            if (App->modelLoader) {
+                bool flip = App->modelLoader->GetFlipUVs();
+                if (ImGui::Checkbox("Invertir Coordenadas UV / V (Flip UVs)", &flip)) {
+                    App->modelLoader->SetFlipUVs(flip);
+                }
+            }
+
+            ImGui::Spacing();
             if (ImGui::Button("Cargar test_cube.obj de prueba")) {
                 if (App->modelLoader && App->modelLoader->LoadModel("Assets/test_cube.obj")) {
                     App->render->selectedPrimitive = PrimitiveType::ImportedModel;
@@ -550,6 +558,13 @@ void ModuleEditor::RenderInspectorPanel() {
                 App->render->textureEnabled = true;
             }
 
+            if (App->modelLoader) {
+                bool flip = App->modelLoader->GetFlipUVs();
+                if (ImGui::Checkbox("Invertir Coordenadas UV / V del Modelo (Flip UVs)", &flip)) {
+                    App->modelLoader->SetFlipUVs(flip);
+                }
+            }
+
             ImGui::Spacing();
             ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Informacion de la Textura (Componente):");
             ImGui::Separator();
@@ -582,7 +597,7 @@ void ModuleEditor::RenderInspectorPanel() {
                     thumbSize = ImVec2(maxThumbSize * aspect, maxThumbSize);
                 }
 
-                ImGui::Image((ImTextureID)(intptr_t)previewTex->GetID(), thumbSize, ImVec2(0, 0), ImVec2(1, 1),
+                ImGui::Image((ImTextureID)(intptr_t)previewTex->GetID(), thumbSize, ImVec2(0, 1), ImVec2(1, 0),
                              ImVec4(1, 1, 1, 1), ImVec4(0.35f, 0.75f, 1.0f, 0.6f));
             } else {
                 ImGui::TextDisabled("(No hay textura difusa activa)");

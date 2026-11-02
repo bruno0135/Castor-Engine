@@ -180,6 +180,13 @@ void ModuleRender::RenderScene() {
     };
 
     // 3. Draw Primitives
+    glm::mat4 model = glm::mat4(1.0f);
+    model = glm::translate(model, modelPosition);
+    model = glm::rotate(model, glm::radians(modelRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
+    model = glm::rotate(model, glm::radians(modelRotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
+    model = glm::rotate(model, glm::radians(modelRotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
+    model = glm::scale(model, modelScale);
+
     if (selectedPrimitive == PrimitiveType::AllPrimitives) {
         // Draw showcase scene with all primitives on the grid
         auto drawObject = [&](const std::shared_ptr<Mesh>& mesh, const glm::vec3& pos, const glm::vec3& rot, const glm::vec3& scl, TextureTarget target, bool useArrays = false) {
@@ -232,12 +239,6 @@ void ModuleRender::RenderScene() {
         }
     } else {
         // Single primitive inspection
-        glm::mat4 model = glm::mat4(1.0f);
-        model = glm::translate(model, modelPosition);
-        model = glm::rotate(model, glm::radians(modelRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
-        model = glm::rotate(model, glm::radians(modelRotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
-        model = glm::rotate(model, glm::radians(modelRotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
-        model = glm::scale(model, modelScale);
         defaultShader->SetMat4("model_matrix", model);
 
         TextureTarget currentTarget = TextureTarget::AllObjects;
@@ -281,7 +282,7 @@ void ModuleRender::RenderScene() {
     // 4. Render Scene Graph (modelos importados como GameObjects, con normales)
     if (App->GetRootGameObject() && selectedPrimitive == PrimitiveType::ImportedModel) {
         glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
-        RenderSceneGraph(App->GetRootGameObject());
+        RenderSceneGraph(App->GetRootGameObject(), model);
     }
 
     defaultShader->Unuse();
@@ -327,30 +328,47 @@ bool ModuleRender::CleanUp() {
 
 // ─── Scene Graph Rendering (Task 2.5 + 2.6) ──────────────────────────────────
 // Recorre el árbol de GameObjects y renderiza cada malla con su textura y normales.
-void ModuleRender::RenderSceneGraph(GameObject* go) {
+void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransform) {
     if (!go || !go->IsActive()) return;
 
     auto* meshComp      = go->GetComponent<ComponentMesh>();
     auto* transformComp = go->GetTransform();
 
-    if (meshComp && meshComp->IsActive() && transformComp) {
-        glm::mat4 worldMat = transformComp->GetGlobalMatrix();
+    glm::mat4 worldMat = baseTransform;
+    if (transformComp) {
+        worldMat = baseTransform * transformComp->GetGlobalMatrix();
+    }
+
+    if (meshComp && meshComp->IsActive()) {
         defaultShader->SetMat4("model_matrix", worldMat);
 
-        // Aplicar textura del ComponentTexture si existe
-        auto* texComp = go->GetComponent<ComponentTexture>();
-        bool  hasTexture = false;
-        if (texComp && textureEnabled) {
-            GLuint tid = texComp->GetActiveTextureID();
-            if (tid != 0) {
-                glActiveTexture(GL_TEXTURE0);
-                glBindTexture(GL_TEXTURE_2D, tid);
-                defaultShader->SetInt("diffuseTexture", 0);
-                defaultShader->SetBool("useTexture", true);
-                hasTexture = true;
+        // Aplicar textura según modo y destino configurados
+        bool shouldTexture = textureEnabled &&
+            (textureTarget == TextureTarget::AllObjects || textureTarget == TextureTarget::ImportedModel) &&
+            (textureMode != TextureMode::None);
+
+        GLuint tid = 0;
+        if (shouldTexture) {
+            if (textureMode == TextureMode::Checkerboard) {
+                auto checker = TextureLoader::GetCheckerboardTexture();
+                if (checker && checker->IsValid()) tid = checker->GetID();
+            } else {
+                auto* texComp = go->GetComponent<ComponentTexture>();
+                if (texComp) {
+                    tid = texComp->GetActiveTextureID();
+                }
+                if (tid == 0 && activeTexture && activeTexture->IsValid()) {
+                    tid = activeTexture->GetID();
+                }
             }
         }
-        if (!hasTexture) {
+
+        if (tid != 0) {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, tid);
+            defaultShader->SetInt("diffuseTexture", 0);
+            defaultShader->SetBool("useTexture", true);
+        } else {
             defaultShader->SetBool("useTexture", false);
         }
 
@@ -365,12 +383,12 @@ void ModuleRender::RenderSceneGraph(GameObject* go) {
             defaultShader->Use();
         }
 
-        if (hasTexture) {
+        if (tid != 0) {
             glBindTexture(GL_TEXTURE_2D, 0);
         }
     }
 
     for (const auto& child : go->GetChildren()) {
-        RenderSceneGraph(child.get());
+        RenderSceneGraph(child.get(), baseTransform);
     }
 }

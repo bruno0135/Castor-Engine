@@ -150,7 +150,14 @@ void ComponentMesh::LoadBuffers(const std::vector<Vertex>& vertices, const std::
 }
 
 void ComponentMesh::Draw() const {
-    if (!IsActive() || vao == 0) return;
+    if (!IsActive()) return;
+
+    if (mesh) {
+        mesh->Draw();
+        return;
+    }
+
+    if (vao == 0) return;
 
     // Enlazar el Vertex Array Object (incluye VBO y EBO asociados)
     glBindVertexArray(vao);

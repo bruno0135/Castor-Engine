@@ -65,6 +65,12 @@ public:
     // Clear all loaded models and their scene GameObjects
     void ClearModels();
 
+    // UV coordinates flipping
+    bool GetFlipUVs() const { return flipUVs; }
+    void SetFlipUVs(bool flip);
+
+    bool flipUVs = false;
+
 private:
     void ProcessNode(const aiNode* node, const aiScene* scene, ModelNode& outNode, LoadedModel& model, int depth);
     std::shared_ptr<Mesh> ProcessMesh(const aiMesh* mesh, const aiScene* scene, size_t meshIndex);
