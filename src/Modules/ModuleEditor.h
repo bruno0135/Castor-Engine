@@ -24,6 +24,9 @@ private:
     void RenderInspectorPanel();
     void RenderConfigurationPanel();
     void RenderConsolePanel();
+    void RenderAboutModal();
+
+    GameObject* CreatePrimitiveObject(const std::string& name, std::shared_ptr<class Mesh> mesh, GameObject* parent = nullptr);
 
     void RenderHierarchyNode(GameObject* go, const char* searchFilter, GameObject*& toDelete);
 
@@ -39,5 +42,6 @@ private:
     bool showConfiguration = true;
     bool showViewport = true;
     bool showConsole = true;
+    bool showAbout = false;
     bool autoScrollConsole = true;
 };

@@ -7,6 +7,7 @@
 #include "ModuleModelLoader.h"
 #include "Renderer/Texture.h"
 #include "Renderer/TextureLoader.h"
+#include "Renderer/PrimitiveLibrary.h"
 #include "Scene/GameObject.h"
 #include "Scene/ComponentTransform.h"
 #include "Scene/ComponentMesh.h"
@@ -17,6 +18,7 @@
 #include <glad/glad.h>
 #include <imgui_internal.h>
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_misc.h>
 #include <filesystem>
 #include <algorithm>
 
@@ -175,6 +177,7 @@ UpdateStatus ModuleEditor::Update() {
     if (showInspector)     RenderInspectorPanel();
     if (showConfiguration) RenderConfigurationPanel();
     if (showConsole)       RenderConsolePanel();
+    if (showAbout)         RenderAboutModal();
 
     return UPDATE_CONTINUE;
 }
@@ -252,11 +255,11 @@ void ModuleEditor::RenderDockspace() {
         }
 
         if (ImGui::BeginMenu("View")) {
-            ImGui::MenuItem("Scene Viewport", nullptr, &showViewport);
+            ImGui::MenuItem("Viewport", nullptr, &showViewport);
+            ImGui::MenuItem("Console", nullptr, &showConsole);
             ImGui::MenuItem("Hierarchy", nullptr, &showHierarchy);
             ImGui::MenuItem("Inspector", nullptr, &showInspector);
             ImGui::MenuItem("Configuration", nullptr, &showConfiguration);
-            ImGui::MenuItem("Console Log", nullptr, &showConsole);
             ImGui::Separator();
             if (ImGui::MenuItem("Reset Layout")) {
                 needLayoutReset = true;
@@ -269,12 +272,56 @@ void ModuleEditor::RenderDockspace() {
             ImGui::EndMenu();
         }
 
+        if (ImGui::BeginMenu("GameObject")) {
+            if (ImGui::MenuItem("Create Empty")) {
+                GameObject* root = App ? App->GetRootGameObject() : nullptr;
+                if (root) {
+                    GameObject* parent = App->GetSelectedGameObject() ? App->GetSelectedGameObject() : root;
+                    GameObject* newChild = parent->CreateChild("GameObject");
+                    App->SetSelectedGameObject(newChild);
+                }
+            }
+            if (ImGui::BeginMenu("3D Object")) {
+                if (ImGui::MenuItem("Cube")) {
+                    CreatePrimitiveObject("Cube", PrimitiveLibrary::CreateCubeIndexed(1.0f));
+                }
+                if (ImGui::MenuItem("Sphere")) {
+                    CreatePrimitiveObject("Sphere", PrimitiveLibrary::CreateSphere(0.8f, 24, 32));
+                }
+                if (ImGui::MenuItem("Cylinder")) {
+                    CreatePrimitiveObject("Cylinder", PrimitiveLibrary::CreateCylinder(0.6f, 1.2f, 24));
+                }
+                if (ImGui::MenuItem("Pyramid")) {
+                    CreatePrimitiveObject("Pyramid", PrimitiveLibrary::CreatePyramid(1.0f, 1.2f));
+                }
+                ImGui::EndMenu();
+            }
+            ImGui::EndMenu();
+        }
+
         if (ImGui::BeginMenu("Camera")) {
             if (ImGui::MenuItem("Reset Camera")) {
                 if (App->camera) App->camera->Reset();
             }
             if (ImGui::MenuItem("Focus on Selected [F]")) {
                 if (App->camera) App->camera->FocusOnSelected(true);
+            }
+            ImGui::EndMenu();
+        }
+
+        if (ImGui::BeginMenu("Help")) {
+            if (ImGui::MenuItem("Documentation")) {
+                SDL_OpenURL("https://github.com/bruno0135/Castor-Engine");
+            }
+            if (ImGui::MenuItem("Report Bug")) {
+                SDL_OpenURL("https://github.com/bruno0135/Castor-Engine/issues");
+            }
+            if (ImGui::MenuItem("Download Latest")) {
+                SDL_OpenURL("https://github.com/bruno0135/Castor-Engine/releases");
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("About Castor Engine...")) {
+                showAbout = true;
             }
             ImGui::EndMenu();
         }
@@ -389,6 +436,21 @@ void ModuleEditor::RenderHierarchyPanel() {
             GameObject* newGO = root->CreateChild("GameObject");
             App->SetSelectedGameObject(newGO);
         }
+        if (ImGui::BeginMenu("3D Object")) {
+            if (ImGui::MenuItem("Cube")) {
+                CreatePrimitiveObject("Cube", PrimitiveLibrary::CreateCubeIndexed(1.0f), root);
+            }
+            if (ImGui::MenuItem("Sphere")) {
+                CreatePrimitiveObject("Sphere", PrimitiveLibrary::CreateSphere(0.8f, 24, 32), root);
+            }
+            if (ImGui::MenuItem("Cylinder")) {
+                CreatePrimitiveObject("Cylinder", PrimitiveLibrary::CreateCylinder(0.6f, 1.2f, 24), root);
+            }
+            if (ImGui::MenuItem("Pyramid")) {
+                CreatePrimitiveObject("Pyramid", PrimitiveLibrary::CreatePyramid(1.0f, 1.2f), root);
+            }
+            ImGui::EndMenu();
+        }
         ImGui::EndPopup();
     }
 
@@ -492,6 +554,21 @@ void ModuleEditor::RenderHierarchyNode(GameObject* go, const char* searchFilter,
         if (ImGui::MenuItem("Create Child GameObject")) {
             GameObject* child = go->CreateChild("GameObject");
             App->SetSelectedGameObject(child);
+        }
+        if (ImGui::BeginMenu("3D Object")) {
+            if (ImGui::MenuItem("Cube")) {
+                CreatePrimitiveObject("Cube", PrimitiveLibrary::CreateCubeIndexed(1.0f), go);
+            }
+            if (ImGui::MenuItem("Sphere")) {
+                CreatePrimitiveObject("Sphere", PrimitiveLibrary::CreateSphere(0.8f, 24, 32), go);
+            }
+            if (ImGui::MenuItem("Cylinder")) {
+                CreatePrimitiveObject("Cylinder", PrimitiveLibrary::CreateCylinder(0.6f, 1.2f, 24), go);
+            }
+            if (ImGui::MenuItem("Pyramid")) {
+                CreatePrimitiveObject("Pyramid", PrimitiveLibrary::CreatePyramid(1.0f, 1.2f), go);
+            }
+            ImGui::EndMenu();
         }
         if (!isRoot) {
             if (ImGui::MenuItem(go->IsActive() ? "Disable GameObject" : "Enable GameObject")) {
@@ -1226,6 +1303,130 @@ void ModuleEditor::RenderConsolePanel() {
     }
 
     ImGui::EndChild();
+    ImGui::End();
+}
+
+GameObject* ModuleEditor::CreatePrimitiveObject(const std::string& name, std::shared_ptr<Mesh> mesh, GameObject* parent) {
+    GameObject* root = App ? App->GetRootGameObject() : nullptr;
+    if (!root) return nullptr;
+
+    if (!parent) {
+        parent = App->GetSelectedGameObject() ? App->GetSelectedGameObject() : root;
+    }
+
+    GameObject* newGO = parent->CreateChild(name);
+    if (newGO) {
+        auto* meshComp = newGO->AddComponent<ComponentMesh>();
+        if (meshComp) {
+            meshComp->SetMesh(mesh);
+            meshComp->SetMeshName(name);
+        }
+        App->SetSelectedGameObject(newGO);
+        LOG("[Scene] Instantiated primitive '{}' (ID: {})", name, newGO->GetID());
+    }
+    return newGO;
+}
+
+void ModuleEditor::RenderAboutModal() {
+    if (!showAbout) return;
+
+    ImGui::SetNextWindowSize(ImVec2(620.0f, 540.0f), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("About Castor Engine", &showAbout, ImGuiWindowFlags_NoCollapse)) {
+        ImGui::TextColored(ImVec4(0.38f, 0.65f, 0.98f, 1.0f), "Castor Engine");
+        ImGui::SameLine();
+        ImGui::TextDisabled("v0.3");
+
+        ImGui::Spacing();
+        ImGui::TextWrapped("Castor Engine es un motor de videojuegos en C++20 con arquitectura modular (Application / Modules), renderizado moderno en OpenGL 4.6 Core, SDL3 y editor integrado con Dear ImGui.");
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        ImGui::TextColored(ImVec4(0.38f, 0.65f, 0.98f, 1.0f), "Miembros del Equipo:");
+        ImGui::Spacing();
+
+        auto RenderHyperlink = [](const char* name, const char* url, const char* extra = nullptr) {
+            ImGui::Bullet();
+            if (extra && extra[0] != '\0') {
+                ImGui::Text("%s (%s): ", name, extra);
+            } else {
+                ImGui::Text("%s: ", name);
+            }
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.35f, 0.70f, 1.0f, 1.0f));
+            ImGui::Text("%s", url);
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                ImGui::SetTooltip("Abrir enlace en el navegador: %s", url);
+            }
+            if (ImGui::IsItemClicked()) {
+                SDL_OpenURL(url);
+            }
+            ImGui::PopStyleColor();
+        };
+
+        RenderHyperlink("Bruno Gomez", "https://github.com/bruno0135");
+        RenderHyperlink("Victor Perez", "https://github.com/victorpeor");
+        RenderHyperlink("Mario Torrents", "https://github.com/MarioTorrentsRodriguez");
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        ImGui::TextColored(ImVec4(0.38f, 0.65f, 0.98f, 1.0f), "Librerias Utilizadas:");
+        ImGui::Spacing();
+
+        int sdlVer = SDL_GetVersion();
+        std::string sdlVerStr = fmt::format("{}.{}.{}", sdlVer / 1000000, (sdlVer / 1000) % 1000, sdlVer % 1000);
+        RenderHyperlink("SDL3", "https://wiki.libsdl.org/SDL3", sdlVerStr.c_str());
+        RenderHyperlink("OpenGL / GLAD", "https://glad.dav1d.de/", App->render ? App->render->glVersion.c_str() : "Core 4.6");
+        RenderHyperlink("Dear ImGui", "https://github.com/ocornut/imgui", IMGUI_VERSION);
+        RenderHyperlink("Assimp", "https://www.assimp.org/", App->modelLoader ? App->modelLoader->GetAssimpVersion().c_str() : "5.4");
+        RenderHyperlink("DevIL", "https://openil.sourceforge.net/", App->modelLoader ? App->modelLoader->GetDevILVersion().c_str() : "1.8.0");
+        RenderHyperlink("GLM", "https://github.com/g-truc/glm", "0.9.9.x");
+        RenderHyperlink("fmt", "https://fmt.dev/", "10.x");
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        ImGui::TextColored(ImVec4(0.38f, 0.65f, 0.98f, 1.0f), "Licencia MIT:");
+        ImGui::Text("Copyright (c) 2026 Castor-Engine (Bruno Gomez, Victor Perez, Mario Torrents)");
+        ImGui::Spacing();
+
+        if (ImGui::CollapsingHeader("Ver texto completo de la Licencia MIT")) {
+            ImGui::BeginChild("LicenseTextRegion", ImVec2(0, 120), true);
+            ImGui::TextUnformatted(
+                "MIT License\n\n"
+                "Copyright (c) 2026 Castor-Engine\n\n"
+                "Permission is hereby granted, free of charge, to any person obtaining a copy\n"
+                "of this software and associated documentation files (the \"Software\"), to deal\n"
+                "in the Software without restriction, including without limitation the rights\n"
+                "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n"
+                "copies of the Software, and to permit persons to whom the Software is\n"
+                "furnished to do so, subject to the following conditions:\n\n"
+                "The above copyright notice and this permission notice shall be included in all\n"
+                "copies or substantial portions of the Software.\n\n"
+                "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n"
+                "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n"
+                "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n"
+                "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n"
+                "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n"
+                "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n"
+                "SOFTWARE."
+            );
+            ImGui::EndChild();
+        }
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        if (ImGui::Button("Cerrar", ImVec2(120, 0))) {
+            showAbout = false;
+        }
+    }
     ImGui::End();
 }
 
