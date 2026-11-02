@@ -203,7 +203,7 @@ UpdateStatus ModuleCamera::Update() {
     glm::vec2 mouseDelta = App->input->GetMouseDelta();
     float wheel = App->input->GetMouseWheel();
 
-    // Tecla 'F' para Focus (Task 3.2): Centrar y encuadrar suavemente hacia el GameObject seleccionado
+    // Tecla 'F' para Focus 
     bool fPressed = App->input->IsKeyPressed(SDL_SCANCODE_F) ||
                     (ImGui::GetCurrentContext() != nullptr && ImGui::IsKeyPressed(ImGuiKey_F, false));
     bool isTyping = (ImGui::GetCurrentContext() != nullptr) && ImGui::GetIO().WantTextInput;

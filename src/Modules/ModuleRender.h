@@ -44,6 +44,11 @@ public:
     bool showGrid = true;
     glm::vec4 clearColor{0.10f, 0.10f, 0.12f, 1.0f};
 
+    // VSync configuration
+    bool vsync = true;
+    void SetVSync(bool enable);
+    bool GetVSync() const { return vsync; }
+
     // Driver information
     std::string glVendor;
     std::string glRenderer;

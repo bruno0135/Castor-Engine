@@ -20,6 +20,12 @@
 #include <filesystem>
 #include <algorithm>
 
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <psapi.h>
+#pragma comment(lib, "psapi.lib")
+
 ModuleEditor::ModuleEditor() = default;
 
 ModuleEditor::~ModuleEditor() {
@@ -155,14 +161,20 @@ UpdateStatus ModuleEditor::PreUpdate() {
 }
 
 UpdateStatus ModuleEditor::Update() {
+    // Registro  de FPS y tiempo por frame (ms)
+    float currentFPS = ImGui::GetIO().Framerate;
+    float currentMs = 1000.0f / (currentFPS > 0.0f ? currentFPS : 1.0f);
+    fpsHistory[historyIndex] = currentFPS;
+    msHistory[historyIndex] = currentMs;
+    historyIndex = (historyIndex + 1) % PERFORMANCE_HISTORY_SIZE;
+
     RenderDockspace();
 
-    if (showViewport)  RenderViewportPanel();
-    if (showHierarchy) RenderHierarchyPanel();
-    if (showInspector) RenderInspectorPanel();
-    if (showSettings)  RenderSettingsPanel();
-    if (showHardware)  RenderHardwarePanel();
-    if (showConsole)   RenderConsolePanel();
+    if (showViewport)      RenderViewportPanel();
+    if (showHierarchy)     RenderHierarchyPanel();
+    if (showInspector)     RenderInspectorPanel();
+    if (showConfiguration) RenderConfigurationPanel();
+    if (showConsole)       RenderConsolePanel();
 
     return UPDATE_CONTINUE;
 }
@@ -192,11 +204,21 @@ void ModuleEditor::RenderDockspace() {
 
     // Build default layout on first run or when reset requested
     if (firstLayoutSetup || needLayoutReset) {
-        firstLayoutSetup = false;
-        needLayoutReset = false;
-
         ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockspaceId);
-        if (node == nullptr || node->IsEmpty() || !node->IsSplitNode()) {
+        bool shouldRebuild = (needLayoutReset || node == nullptr || node->IsEmpty() || !node->IsSplitNode());
+
+        static bool versionChecked = false;
+        if (!versionChecked) {
+            versionChecked = true;
+            if (!std::filesystem::exists("imgui_layout_v3.flag")) {
+                shouldRebuild = true;
+                FILE* f = nullptr;
+                fopen_s(&f, "imgui_layout_v3.flag", "w");
+                if (f) fclose(f);
+            }
+        }
+
+        if (shouldRebuild) {
             ImGui::DockBuilderRemoveNode(dockspaceId);
             ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
             ImGui::DockBuilderSetNodeSize(dockspaceId, viewport->WorkSize);
@@ -209,12 +231,14 @@ void ModuleEditor::RenderDockspace() {
             ImGui::DockBuilderDockWindow("Scene Viewport", dockMain);
             ImGui::DockBuilderDockWindow("Hierarchy", dockLeft);
             ImGui::DockBuilderDockWindow("Inspector", dockRight);
-            ImGui::DockBuilderDockWindow("OpenGL & Render Settings", dockRight);
-            ImGui::DockBuilderDockWindow("Hardware & Driver Info", dockRight);
+            ImGui::DockBuilderDockWindow("Configuration", dockRight);
             ImGui::DockBuilderDockWindow("Console Log", dockBottom);
 
             ImGui::DockBuilderFinish(dockspaceId);
         }
+
+        firstLayoutSetup = false;
+        needLayoutReset = false;
     }
 
     if (ImGui::BeginMenuBar()) {
@@ -231,8 +255,7 @@ void ModuleEditor::RenderDockspace() {
             ImGui::MenuItem("Scene Viewport", nullptr, &showViewport);
             ImGui::MenuItem("Hierarchy", nullptr, &showHierarchy);
             ImGui::MenuItem("Inspector", nullptr, &showInspector);
-            ImGui::MenuItem("OpenGL & Render Settings", nullptr, &showSettings);
-            ImGui::MenuItem("Hardware & Driver Info", nullptr, &showHardware);
+            ImGui::MenuItem("Configuration", nullptr, &showConfiguration);
             ImGui::MenuItem("Console Log", nullptr, &showConsole);
             ImGui::Separator();
             if (ImGui::MenuItem("Reset Layout")) {
@@ -240,8 +263,7 @@ void ModuleEditor::RenderDockspace() {
                 showViewport = true;
                 showHierarchy = true;
                 showInspector = true;
-                showSettings = true;
-                showHardware = true;
+                showConfiguration = true;
                 showConsole = true;
             }
             ImGui::EndMenu();
@@ -306,7 +328,7 @@ void ModuleEditor::RenderViewportPanel() {
 }
 
 // ============================================================================
-// TASK 3.3: VENTANA DE JERARQUIA (HIERARCHY PANEL)
+//  VENTANA DE JERARQUIA 
 // ============================================================================
 void ModuleEditor::RenderHierarchyPanel() {
     if (!ImGui::Begin("Hierarchy", &showHierarchy)) {
@@ -431,7 +453,7 @@ void ModuleEditor::RenderHierarchyNode(GameObject* go, const char* searchFilter,
         ImGui::PopStyleColor();
     }
 
-    // 3.3: Permitir hacer clic sobre cualquier objeto para marcarlo como activo (selectedGameObject)
+    // Permitir hacer clic sobre cualquier objeto para marcarlo como activo (selectedGameObject)
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
         App->SetSelectedGameObject(go);
     }
@@ -494,7 +516,7 @@ void ModuleEditor::RenderHierarchyNode(GameObject* go, const char* searchFilter,
 }
 
 // ============================================================================
-// TASK 3.4: VENTANA DE INSPECTOR (INSPECTOR PANEL)
+//  VENTANA DE INSPECTOR (INSPECTOR PANEL)
 // ============================================================================
 void ModuleEditor::RenderInspectorPanel() {
     if (!ImGui::Begin("Inspector", &showInspector)) {
@@ -539,7 +561,7 @@ void ModuleEditor::RenderInspectorPanel() {
     ImGui::Separator();
 
     // ================= 1. TRANSFORM COMPONENT =================
-    // Requisito 3.4: Transform: campos numericos de posicion, rotacion y escala (ImGui::DragFloat3)
+    
     if (ComponentTransform* transform = selected->GetTransform()) {
         if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
             glm::vec3 pos = transform->GetPosition();
@@ -565,7 +587,7 @@ void ModuleEditor::RenderInspectorPanel() {
     }
 
     // ================= 2. MESH COMPONENT =================
-    // Requisito 3.4: Mesh: estadisticas de la malla (vertices y caras) y checkboxes para ver normales (por vertice / por cara)
+    // 
     ComponentMesh* meshComp = selected->GetComponent<ComponentMesh>();
     if (meshComp) {
         if (ImGui::CollapsingHeader("Mesh", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -628,7 +650,7 @@ void ModuleEditor::RenderInspectorPanel() {
     }
 
     // ================= 3. TEXTURE COMPONENT =================
-    // Requisito 3.4: Texture: ruta de la textura, tamaño en pixeles y toggle para activar la textura de damero
+  
     ComponentTexture* texComp = selected->GetComponent<ComponentTexture>();
     if (texComp) {
         if (ImGui::CollapsingHeader("Texture", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -736,139 +758,439 @@ void ModuleEditor::RenderInspectorPanel() {
     ImGui::End();
 }
 
-void ModuleEditor::RenderSettingsPanel() {
-    ImGui::Begin("OpenGL & Render Settings", &showSettings);
+// ============================================================================
+//  VENTANA DE CONFIGURACION (CONFIGURATION PANEL)
+// ============================================================================
+void ModuleEditor::RenderConfigurationPanel() {
+    if (!ImGui::Begin("Configuration", &showConfiguration)) {
+        ImGui::End();
+        return;
+    }
 
-    if (App->render) {
-        if (ImGui::CollapsingHeader("OpenGL State Control", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::Checkbox("GL_DEPTH_TEST", &App->render->depthTest);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Enables depth comparisons and updates to the depth buffer.");
-            }
+    // ------------------------------------------------------------------------
+    // 1. GRAFICO DE RENDIMIENTO (PERFORMANCE)
+    // ------------------------------------------------------------------------
+    if (ImGui::CollapsingHeader("Gráfico de Rendimiento (Performance)", ImGuiTreeNodeFlags_DefaultOpen)) {
+        float currentFPS = ImGui::GetIO().Framerate;
+        float currentMs = 1000.0f / (currentFPS > 0.0f ? currentFPS : 1.0f);
 
-            ImGui::Checkbox("GL_CULL_FACE", &App->render->cullFace);
-            if (App->render->cullFace) {
-                ImGui::Indent();
-                ImGui::RadioButton("Cull Back Face (GL_BACK)", (int*)&App->render->cullBack, 1);
-                ImGui::RadioButton("Cull Front Face (GL_FRONT)", (int*)&App->render->cullBack, 0);
-                ImGui::Unindent();
-            }
+        float minFPS = 1e9f, maxFPS = 0.0f, sumFPS = 0.0f;
+        float minMs = 1e9f, maxMs = 0.0f, sumMs = 0.0f;
+        int validCount = 0;
 
-            ImGui::Spacing();
-            ImGui::Checkbox("Wireframe Mode (glPolygonMode)", &App->render->wireframe);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Switches between GL_FILL (solid faces) and GL_LINE (wireframe edges).");
-            }
+        for (size_t i = 0; i < PERFORMANCE_HISTORY_SIZE; ++i) {
+            float f = fpsHistory[i];
+            float m = msHistory[i];
+            if (f > 0.0f) {
+                if (f < minFPS) minFPS = f;
+                if (f > maxFPS) maxFPS = f;
+                sumFPS += f;
 
-            ImGui::Spacing();
-            ImGui::ColorEdit4("Clear Color", &App->render->clearColor.x);
-        }
+                if (m < minMs) minMs = m;
+                if (m > maxMs) maxMs = m;
+                sumMs += m;
 
-        if (ImGui::CollapsingHeader("Global Scene Transform & Grid", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::Checkbox("Mostrar Cuadricula 3D (Grid Floor)", &App->render->showGrid);
-
-            ImGui::Spacing();
-            ImGui::DragFloat3("Global Position", &App->render->modelPosition.x, 0.05f);
-            ImGui::DragFloat3("Global Rotation", &App->render->modelRotation.x, 1.0f, -360.0f, 360.0f);
-            ImGui::DragFloat3("Global Scale", &App->render->modelScale.x, 0.05f, 0.01f, 10.0f);
-
-            if (ImGui::Button("Reset Global Transform")) {
-                App->render->modelPosition = glm::vec3(0.0f);
-                App->render->modelRotation = glm::vec3(0.0f);
-                App->render->modelScale = glm::vec3(1.0f);
-            }
-
-            ImGui::Spacing();
-            ImGui::Checkbox("Auto-Rotate Scene", &App->render->autoRotate);
-            if (App->render->autoRotate) {
-                ImGui::SliderFloat("Speed", &App->render->rotationSpeed, 5.0f, 180.0f, "%.1f deg/s");
-                ImGui::DragFloat3("Rotate Axis (X, Y, Z)", &App->render->autoRotateAxis.x, 0.1f, -1.0f, 1.0f);
+                validCount++;
             }
         }
+        float avgFPS = validCount > 0 ? (sumFPS / validCount) : currentFPS;
+        float avgMs = validCount > 0 ? (sumMs / validCount) : currentMs;
+        if (minFPS > 1e8f) minFPS = currentFPS;
+        if (minMs > 1e8f) minMs = currentMs;
 
-        if (ImGui::CollapsingHeader("Texture Settings (Global)")) {
-            ImGui::Checkbox("Habilitar Texturas en la Escena", &App->render->textureEnabled);
+        ImGui::TextColored(ImVec4(0.38f, 0.65f, 0.98f, 1.0f), "Framerate:");
+        ImGui::SameLine();
+        ImGui::Text("%.1f FPS (Min: %.1f | Max: %.1f | Avg: %.1f)", currentFPS, minFPS, maxFPS, avgFPS);
 
-            int currentMode = static_cast<int>(App->render->textureMode);
-            if (ImGui::RadioButton("Textura Difusa (Imagen)", &currentMode, static_cast<int>(ModuleRender::TextureMode::DiffuseTexture))) {
-                App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
-            }
-            ImGui::SameLine();
-            if (ImGui::RadioButton("Damero (Checkerboard)", &currentMode, static_cast<int>(ModuleRender::TextureMode::Checkerboard))) {
-                App->render->textureMode = ModuleRender::TextureMode::Checkerboard;
-            }
-            ImGui::SameLine();
-            if (ImGui::RadioButton("Sin Textura", &currentMode, static_cast<int>(ModuleRender::TextureMode::None))) {
-                App->render->textureMode = ModuleRender::TextureMode::None;
-            }
+        ImGui::TextColored(ImVec4(0.98f, 0.65f, 0.38f, 1.0f), "Tiempo por frame:");
+        ImGui::SameLine();
+        ImGui::Text("%.2f ms (Min: %.2f | Max: %.2f | Avg: %.2f)", currentMs, minMs, maxMs, avgMs);
+
+        ImGui::Spacing();
+        ImGui::Text("Tipo de Gráfico:");
+        ImGui::SameLine();
+        ImGui::RadioButton("Histograma", &plotMode, 0);
+        ImGui::SameLine();
+        ImGui::RadioButton("Líneas", &plotMode, 1);
+
+        char fpsOverlay[64];
+        snprintf(fpsOverlay, sizeof(fpsOverlay), "FPS: %.1f (Avg: %.1f)", currentFPS, avgFPS);
+        float graphMaxFPS = maxFPS > 60.0f ? maxFPS * 1.15f : 80.0f;
+
+        if (plotMode == 0) {
+            ImGui::PlotHistogram("##FPSGraph", fpsHistory, static_cast<int>(PERFORMANCE_HISTORY_SIZE),
+                                 static_cast<int>(historyIndex), fpsOverlay, 0.0f, graphMaxFPS, ImVec2(0, 75.0f));
+        } else {
+            ImGui::PlotLines("##FPSGraph", fpsHistory, static_cast<int>(PERFORMANCE_HISTORY_SIZE),
+                             static_cast<int>(historyIndex), fpsOverlay, 0.0f, graphMaxFPS, ImVec2(0, 75.0f));
         }
 
-        if (ImGui::CollapsingHeader("3D Model Importer (Assimp)")) {
-            if (App->modelLoader && App->modelLoader->GetCurrentModel()) {
-                const auto& model = App->modelLoader->GetCurrentModel();
-                ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "[Modelo Activo] %s", model->name.c_str());
-                ImGui::Text("Ruta: %s", model->filePath.c_str());
-                ImGui::BulletText("Meshes:   %zu", model->meshes.size());
-                ImGui::BulletText("Vertices: %zu", model->totalVertices);
-                ImGui::BulletText("Faces:    %zu", model->totalFaces);
-                ImGui::BulletText("Indices:  %zu", model->totalIndices);
-            } else {
-                ImGui::TextDisabled("(Ningun modelo 3D cargado)");
-            }
+        char msOverlay[64];
+        snprintf(msOverlay, sizeof(msOverlay), "Frame Time: %.2f ms (Avg: %.2f)", currentMs, avgMs);
+        float graphMaxMs = maxMs > 20.0f ? maxMs * 1.25f : 33.3f;
 
-            ImGui::Spacing();
-            if (App->modelLoader) {
-                bool flip = App->modelLoader->GetFlipUVs();
-                if (ImGui::Checkbox("Invertir Coordenadas UV / V (Flip UVs)", &flip)) {
-                    App->modelLoader->SetFlipUVs(flip);
-                }
-            }
+        if (plotMode == 0) {
+            ImGui::PlotHistogram("##MsGraph", msHistory, static_cast<int>(PERFORMANCE_HISTORY_SIZE),
+                                 static_cast<int>(historyIndex), msOverlay, 0.0f, graphMaxMs, ImVec2(0, 75.0f));
+        } else {
+            ImGui::PlotLines("##MsGraph", msHistory, static_cast<int>(PERFORMANCE_HISTORY_SIZE),
+                             static_cast<int>(historyIndex), msOverlay, 0.0f, graphMaxMs, ImVec2(0, 75.0f));
+        }
 
-            if (ImGui::Button("Cargar test_cube.obj de prueba")) {
-                if (App->modelLoader) {
-                    App->modelLoader->LoadModel("Assets/test_cube.obj");
-                }
+        if (App && App->render) {
+            bool vsync = App->render->GetVSync();
+            if (ImGui::Checkbox("Sincronización Vertical (VSync)", &vsync)) {
+                App->render->SetVSync(vsync);
             }
         }
     }
 
-    ImGui::End();
-}
+    ImGui::Spacing();
 
-void ModuleEditor::RenderHardwarePanel() {
-    ImGui::Begin("Hardware & Driver Info", &showHardware);
+    // ------------------------------------------------------------------------
+    // 2. AJUSTES DE MODULOS POR PESTAÑAS (RENDERER, WINDOW, INPUT, TEXTURAS)
+    // ------------------------------------------------------------------------
+    if (ImGui::CollapsingHeader("Ajustes de Módulos", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::BeginTabBar("ConfigurationTabBar", ImGuiTabBarFlags_None)) {
+            // ================= PESTAÑA 1: RENDERER =================
+            if (ImGui::BeginTabItem("Renderer")) {
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Control de Estados OpenGL:");
+                ImGui::Separator();
 
-    if (App->render) {
-        ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "GPU Information");
-        ImGui::Separator();
-        ImGui::Text("Vendor:   %s", App->render->glVendor.c_str());
-        ImGui::Text("Renderer: %s", App->render->glRenderer.c_str());
-        ImGui::Text("Version:  %s", App->render->glVersion.c_str());
-        ImGui::Text("GLSL:     %s", App->render->glslVersion.c_str());
+                if (App && App->render) {
+                    ImGui::Checkbox("GL_DEPTH_TEST", &App->render->depthTest);
+                    ImGui::Checkbox("GL_CULL_FACE", &App->render->cullFace);
+                    if (App->render->cullFace) {
+                        ImGui::Indent();
+                        ImGui::RadioButton("Cull Back Face (GL_BACK)", (int*)&App->render->cullBack, 1);
+                        ImGui::RadioButton("Cull Front Face (GL_FRONT)", (int*)&App->render->cullBack, 0);
+                        ImGui::Unindent();
+                    }
 
-        ImGui::Spacing();
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Third-Party Libraries");
-        ImGui::Separator();
-        ImGui::Text("Assimp (3D):   %s", (App->modelLoader ? App->modelLoader->GetAssimpVersion().c_str() : "N/A"));
-        ImGui::Text("DevIL (Image): %s", (App->modelLoader ? App->modelLoader->GetDevILVersion().c_str() : "N/A"));
-        ImGui::Text("SDL Version:   3.4.x");
-        ImGui::Text("OpenGL Loader: GLAD (Core 4.6)");
+                    ImGui::Spacing();
+                    ImGui::Checkbox("Modo Wireframe (glPolygonMode)", &App->render->wireframe);
+                    ImGui::ColorEdit4("Color de Fondo (Clear Color)", &App->render->clearColor.x);
 
-        ImGui::Spacing();
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Performance");
-        ImGui::Separator();
-        ImGuiIO& io = ImGui::GetIO();
-        ImGui::Text("Application FPS: %.1f FPS", io.Framerate);
-        ImGui::Text("Frame Time:      %.3f ms", 1000.0f / (io.Framerate > 0.0f ? io.Framerate : 1.0f));
+                    ImGui::Spacing();
+                    ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Escena y Cuadrícula:");
+                    ImGui::Separator();
+                    ImGui::Checkbox("Mostrar Cuadrícula 3D (Grid Floor)", &App->render->showGrid);
 
-        if (App->camera) {
-            ImGui::Spacing();
-            ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Camera Transform");
-            ImGui::Separator();
-            ImGui::Text("Position: (%.2f, %.2f, %.2f)", App->camera->position.x, App->camera->position.y, App->camera->position.z);
-            ImGui::Text("Target:   (%.2f, %.2f, %.2f)", App->camera->target.x, App->camera->target.y, App->camera->target.z);
-            ImGui::Text("Distance: %.2f | FOV: %.1f deg", App->camera->distance, App->camera->fov);
+                    ImGui::DragFloat3("Posición Global", &App->render->modelPosition.x, 0.05f);
+                    ImGui::DragFloat3("Rotación Global", &App->render->modelRotation.x, 1.0f, -360.0f, 360.0f);
+                    ImGui::DragFloat3("Escala Global", &App->render->modelScale.x, 0.05f, 0.01f, 10.0f);
+
+                    if (ImGui::Button("Resetear Transform Global")) {
+                        App->render->modelPosition = glm::vec3(0.0f);
+                        App->render->modelRotation = glm::vec3(0.0f);
+                        App->render->modelScale = glm::vec3(1.0f);
+                    }
+
+                    ImGui::Spacing();
+                    ImGui::Checkbox("Auto-Rotar Escena", &App->render->autoRotate);
+                    if (App->render->autoRotate) {
+                        ImGui::SliderFloat("Velocidad de Rotación", &App->render->rotationSpeed, 5.0f, 180.0f, "%.1f deg/s");
+                        ImGui::DragFloat3("Eje de Rotación (X, Y, Z)", &App->render->autoRotateAxis.x, 0.1f, -1.0f, 1.0f);
+                    }
+
+                    if (App->camera) {
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Parámetros de Cámara:");
+                        ImGui::Separator();
+                        ImGui::SliderFloat("Campo de Visión (FOV)", &App->camera->fov, 30.0f, 120.0f, "%.1f deg");
+                        ImGui::SliderFloat("Plano Cercano (Near)", &App->camera->nearPlane, 0.01f, 10.0f, "%.2f");
+                        ImGui::SliderFloat("Plano Lejano (Far)", &App->camera->farPlane, 10.0f, 5000.0f, "%.1f");
+                        if (ImGui::Button("Resetear Cámara")) {
+                            App->camera->Reset();
+                        }
+                    }
+                }
+                ImGui::EndTabItem();
+            }
+
+            // ================= PESTAÑA 2: WINDOW =================
+            if (ImGui::BeginTabItem("Window")) {
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Propiedades de la Ventana:");
+                ImGui::Separator();
+
+                if (App && App->window) {
+                    static char titleBuf[128] = "";
+                    if (titleBuf[0] == '\0') {
+                        strncpy_s(titleBuf, sizeof(titleBuf), App->window->GetTitle(), sizeof(titleBuf) - 1);
+                    }
+                    if (ImGui::InputText("Título de la Ventana", titleBuf, sizeof(titleBuf), ImGuiInputTextFlags_EnterReturnsTrue)) {
+                        App->window->SetTitle(titleBuf);
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button("Aplicar Título")) {
+                        App->window->SetTitle(titleBuf);
+                    }
+
+                    ImGui::Spacing();
+                    ImGui::BulletText("Resolución Actual: %d x %d px", App->window->GetWidth(), App->window->GetHeight());
+
+                    static int winW = App->window->GetWidth();
+                    static int winH = App->window->GetHeight();
+
+                    ImGui::SliderInt("Ancho (Width)", &winW, 800, 3840);
+                    ImGui::SliderInt("Alto (Height)", &winH, 600, 2160);
+
+                    if (ImGui::Button("Aplicar Tamaño")) {
+                        App->window->SetSize(winW, winH);
+                    }
+
+                    ImGui::SameLine();
+                    if (ImGui::Button("1280x720 (HD)")) {
+                        winW = 1280; winH = 720;
+                        App->window->SetSize(winW, winH);
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button("1920x1080 (FHD)")) {
+                        winW = 1920; winH = 1080;
+                        App->window->SetSize(winW, winH);
+                    }
+
+                    ImGui::Spacing();
+                    bool fs = App->window->IsFullscreen();
+                    if (ImGui::Checkbox("Pantalla Completa (Fullscreen)", &fs)) {
+                        App->window->SetFullscreen(fs);
+                    }
+
+                    bool borderless = App->window->IsBorderless();
+                    if (ImGui::Checkbox("Sin Bordes (Borderless)", &borderless)) {
+                        App->window->SetBorderless(borderless);
+                    }
+
+                    bool resizable = App->window->IsResizable();
+                    if (ImGui::Checkbox("Redimensionable (Resizable)", &resizable)) {
+                        App->window->SetResizable(resizable);
+                    }
+
+                    float opacity = App->window->GetOpacity();
+                    if (ImGui::SliderFloat("Opacidad de Ventana", &opacity, 0.2f, 1.0f, "%.2f")) {
+                        App->window->SetOpacity(opacity);
+                    }
+                }
+                ImGui::EndTabItem();
+            }
+
+            // ================= PESTAÑA 3: INPUT =================
+            if (ImGui::BeginTabItem("Input")) {
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Monitor de Ratón (Mouse):");
+                ImGui::Separator();
+
+                if (App && App->input) {
+                    glm::vec2 mPos = App->input->GetMousePos();
+                    glm::vec2 mDelta = App->input->GetMouseDelta();
+                    float mWheel = App->input->GetMouseWheel();
+
+                    ImGui::BulletText("Posición del Cursor: (%.1f, %.1f)", mPos.x, mPos.y);
+                    ImGui::BulletText("Delta de Movimiento: (%.1f, %.1f)", mDelta.x, mDelta.y);
+                    ImGui::BulletText("Rueda de Desplazamiento: %.1f", mWheel);
+
+                    ImGui::Spacing();
+                    ImGui::Text("Botones del Ratón:");
+
+                    auto drawButtonBadge = [](const char* name, bool pressed) {
+                        if (pressed) {
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.7f, 0.3f, 1.0f));
+                            ImGui::Button(name);
+                            ImGui::PopStyleColor();
+                        } else {
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.25f, 0.28f, 1.0f));
+                            ImGui::Button(name);
+                            ImGui::PopStyleColor();
+                        }
+                    };
+
+                    drawButtonBadge("Clic Izquierdo", App->input->IsLeftMouseDown());
+                    ImGui::SameLine();
+                    drawButtonBadge("Clic Central", App->input->IsMiddleMouseDown());
+                    ImGui::SameLine();
+                    drawButtonBadge("Clic Derecho", App->input->IsRightMouseDown());
+
+                    ImGui::Spacing();
+                    ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Monitor de Teclado & Contexto:");
+                    ImGui::Separator();
+
+                    ImGuiIO& io = ImGui::GetIO();
+                    ImGui::BulletText("Modificadores: %s%s%s",
+                                      io.KeyCtrl  ? "[Ctrl] " : "",
+                                      io.KeyShift ? "[Shift] " : "",
+                                      io.KeyAlt   ? "[Alt] " : "(Ninguno)");
+
+                    ImGui::BulletText("Captura de teclado ImGui: %s", io.WantCaptureKeyboard ? "Sí (ImGui)" : "No (Motor)");
+                    ImGui::BulletText("Captura de ratón ImGui:   %s", io.WantCaptureMouse ? "Sí (ImGui)" : "No (Motor)");
+
+                    if (App->camera) {
+                        ImGui::BulletText("Cámara Interactuando:    %s", App->camera->IsInteracting() ? "Sí" : "No");
+                    }
+                }
+                ImGui::EndTabItem();
+            }
+
+            // ================= PESTAÑA 4: TEXTURAS =================
+            if (ImGui::BeginTabItem("Texturas")) {
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Configuración Global de Texturas:");
+                ImGui::Separator();
+
+                if (App && App->render) {
+                    ImGui::Checkbox("Habilitar Texturas en la Escena", &App->render->textureEnabled);
+
+                    ImGui::Spacing();
+                    ImGui::Text("Modo de Textura Global:");
+                    int currentMode = static_cast<int>(App->render->textureMode);
+                    if (ImGui::RadioButton("Textura Difusa (Imagen)", &currentMode, static_cast<int>(ModuleRender::TextureMode::DiffuseTexture))) {
+                        App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::RadioButton("Damero (Checkerboard)", &currentMode, static_cast<int>(ModuleRender::TextureMode::Checkerboard))) {
+                        App->render->textureMode = ModuleRender::TextureMode::Checkerboard;
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::RadioButton("Sin Textura", &currentMode, static_cast<int>(ModuleRender::TextureMode::None))) {
+                        App->render->textureMode = ModuleRender::TextureMode::None;
+                    }
+
+                    ImGui::Spacing();
+                    if (ImGui::Button("Activar Textura de Damero (Checkerboard)")) {
+                        App->render->textureMode = ModuleRender::TextureMode::Checkerboard;
+                        App->render->textureEnabled = true;
+                    }
+
+                    if (App->modelLoader) {
+                        ImGui::Spacing();
+                        bool flip = App->modelLoader->GetFlipUVs();
+                        if (ImGui::Checkbox("Invertir Coordenadas UV / V (Flip UVs)", &flip)) {
+                            App->modelLoader->SetFlipUVs(flip);
+                        }
+                    }
+
+                    ImGui::Spacing();
+                    ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Información de la Textura Activa:");
+                    ImGui::Separator();
+
+                    std::shared_ptr<Texture> previewTex = nullptr;
+                    if (App->render->textureMode == ModuleRender::TextureMode::Checkerboard) {
+                        previewTex = TextureLoader::GetCheckerboardTexture();
+                    } else if (App->render->activeTexture && App->render->activeTexture->IsValid()) {
+                        previewTex = App->render->activeTexture;
+                    }
+
+                    if (previewTex && previewTex->IsValid()) {
+                        ImGui::BulletText("Ruta:       %s", previewTex->GetPath().c_str());
+                        ImGui::BulletText("Resolución: %d x %d px (%s, %d bpp)",
+                                          previewTex->GetWidth(), previewTex->GetHeight(),
+                                          previewTex->GetFormat().c_str(), previewTex->GetBpp());
+                        ImGui::BulletText("GL Tex ID:  %u", previewTex->GetID());
+
+                        ImGui::Spacing();
+                        ImGui::Text("Previsualización:");
+                        float maxThumbSize = 130.0f;
+                        float aspect = (float)previewTex->GetWidth() / (float)(previewTex->GetHeight() > 0 ? previewTex->GetHeight() : 1);
+                        ImVec2 thumbSize(maxThumbSize, maxThumbSize / (aspect > 0.0f ? aspect : 1.0f));
+                        if (aspect > 1.0f) {
+                            thumbSize = ImVec2(maxThumbSize, maxThumbSize / aspect);
+                        } else {
+                            thumbSize = ImVec2(maxThumbSize * aspect, maxThumbSize);
+                        }
+                        ImGui::Image((ImTextureID)(intptr_t)previewTex->GetID(), thumbSize, ImVec2(0, 1), ImVec2(1, 0),
+                                     ImVec4(1, 1, 1, 1), ImVec4(0.35f, 0.75f, 1.0f, 0.6f));
+                    } else {
+                        ImGui::TextDisabled("(No hay textura difusa activa)");
+                    }
+
+                    ImGui::Spacing();
+                    if (ImGui::Button("Cargar test_cube.obj de prueba")) {
+                        if (App->modelLoader) {
+                            App->modelLoader->LoadModel("Assets/test_cube.obj");
+                        }
+                    }
+                }
+                ImGui::EndTabItem();
+            }
+
+            ImGui::EndTabBar();
         }
+    }
+
+    ImGui::Spacing();
+
+    // ------------------------------------------------------------------------
+    // 3. INFORMACION DEL SISTEMA (RAM, GPU, LIBRERIAS)
+    // ------------------------------------------------------------------------
+    if (ImGui::CollapsingHeader("Información del Sistema (System Info)", ImGuiTreeNodeFlags_DefaultOpen)) {
+        
+        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Consumo de Memoria RAM:");
+        ImGui::Separator();
+
+        PROCESS_MEMORY_COUNTERS_EX pmc;
+        if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc))) {
+            size_t ramUsedMB = pmc.WorkingSetSize / (1024 * 1024);
+            size_t ramPeakMB = pmc.PeakWorkingSetSize / (1024 * 1024);
+            ImGui::BulletText("RAM Usada por el Proceso (Working Set): %zu MB", ramUsedMB);
+            ImGui::BulletText("Pico Máximo de RAM del Proceso:          %zu MB", ramPeakMB);
+        }
+
+        MEMORYSTATUSEX memStatus;
+        memStatus.dwLength = sizeof(MEMORYSTATUSEX);
+        if (GlobalMemoryStatusEx(&memStatus)) {
+            float totalGB = (float)memStatus.ullTotalPhys / (1024.0f * 1024.0f * 1024.0f);
+            float availGB = (float)memStatus.ullAvailPhys / (1024.0f * 1024.0f * 1024.0f);
+            float usedGB  = totalGB - availGB;
+            float memUsagePercent = (float)memStatus.dwMemoryLoad / 100.0f;
+
+            ImGui::BulletText("RAM Física Total del Sistema:  %.2f GB", totalGB);
+            ImGui::BulletText("RAM Disponible del Sistema:    %.2f GB", availGB);
+            ImGui::BulletText("RAM Usada en el Sistema:       %.2f GB", usedGB);
+
+            char memOverlay[64];
+            snprintf(memOverlay, sizeof(memOverlay), "Uso de RAM: %lu%% (%.2f / %.2f GB)", memStatus.dwMemoryLoad, usedGB, totalGB);
+            ImGui::ProgressBar(memUsagePercent, ImVec2(0, 0), memOverlay);
+        }
+
+        // --- Datos de la GPU ---
+        ImGui::Spacing();
+        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Datos de la GPU y Driver:");
+        ImGui::Separator();
+
+        if (App && App->render) {
+            ImGui::BulletText("Fabricante (Vendor): %s", App->render->glVendor.c_str());
+            ImGui::BulletText("Tarjeta Gráfica:     %s", App->render->glRenderer.c_str());
+            ImGui::BulletText("Versión OpenGL:      %s", App->render->glVersion.c_str());
+            ImGui::BulletText("Versión GLSL:        %s", App->render->glslVersion.c_str());
+
+            // VRAM Detection (if NVIDIA)
+            if (App->render->glVendor.find("NVIDIA") != std::string::npos) {
+                GLint totalVRAM_KB = 0;
+                GLint availVRAM_KB = 0;
+                glGetIntegerv(0x9048, &totalVRAM_KB); // GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX
+                glGetIntegerv(0x9049, &availVRAM_KB); // GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX
+                if (totalVRAM_KB > 0) {
+                    ImGui::BulletText("VRAM Total Dedicada: %d MB", totalVRAM_KB / 1024);
+                    ImGui::BulletText("VRAM Disponible:     %d MB", availVRAM_KB / 1024);
+                }
+            }
+        }
+
+        // ---  Versiones de Librerías ---
+        ImGui::Spacing();
+        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Versiones de Librerías Utilizadas:");
+        ImGui::Separator();
+
+        int sdlVer = SDL_GetVersion();
+        std::string sdlVerStr = fmt::format("{}.{}.{}", sdlVer / 1000000, (sdlVer / 1000) % 1000, sdlVer % 1000);
+        ImGui::BulletText("SDL3:       %s", sdlVerStr.c_str());
+        ImGui::BulletText("OpenGL:     GLAD Loader (Core 4.6)", App->render ? App->render->glVersion.c_str() : "4.6");
+        ImGui::BulletText("DevIL:      %s", (App->modelLoader ? App->modelLoader->GetDevILVersion().c_str() : "N/A"));
+        ImGui::BulletText("Assimp:     %s", (App->modelLoader ? App->modelLoader->GetAssimpVersion().c_str() : "N/A"));
+        ImGui::BulletText("Dear ImGui: %s (Docking)", IMGUI_VERSION);
+        ImGui::BulletText("GLM:        0.9.9.x");
+        ImGui::BulletText("Estándar:   C++20");
     }
 
     ImGui::End();

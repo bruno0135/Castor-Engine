@@ -40,6 +40,9 @@ bool ModuleRender::Init() {
         return false;
     }
 
+    // Configure VSync
+    SetVSync(vsync);
+
     // Retrieve Driver and Hardware Info
     const GLubyte* vendor = glGetString(GL_VENDOR);
     const GLubyte* renderer = glGetString(GL_RENDERER);
@@ -81,6 +84,11 @@ bool ModuleRender::Init() {
     InitPrimitives();
 
     return true;
+}
+
+void ModuleRender::SetVSync(bool enable) {
+    vsync = enable;
+    SDL_GL_SetSwapInterval(enable ? 1 : 0);
 }
 
 void ModuleRender::InitPrimitives() {
@@ -246,6 +254,10 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
                 auto* texComp = go->GetComponent<ComponentTexture>();
                 if (texComp) {
                     tid = texComp->GetActiveTextureID();
+                }
+                if (tid == 0 && go->GetParent()) {
+                    auto* parentTex = go->GetParent()->GetComponent<ComponentTexture>();
+                    if (parentTex) tid = parentTex->GetActiveTextureID();
                 }
                 if (tid == 0 && activeTexture && activeTexture->IsValid()) {
                     tid = activeTexture->GetID();

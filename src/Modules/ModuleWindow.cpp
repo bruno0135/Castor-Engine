@@ -16,7 +16,7 @@ bool ModuleWindow::Init() {
     }
 
     SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
-    window = SDL_CreateWindow("Castor Engine - OpenGL 4.6 (SDL3)", width, height, flags);
+    window = SDL_CreateWindow(title.c_str(), width, height, flags);
 
     if (!window) {
         LOG("Window could not be created! SDL_Error: {}", SDL_GetError());
@@ -28,9 +28,79 @@ bool ModuleWindow::Init() {
     return true;
 }
 
-void ModuleWindow::SetTitle(const char* title) {
+const char* ModuleWindow::GetTitle() const {
     if (window) {
-        SDL_SetWindowTitle(window, title);
+        return SDL_GetWindowTitle(window);
+    }
+    return title.c_str();
+}
+
+void ModuleWindow::SetTitle(const char* newTitle) {
+    if (newTitle) {
+        title = newTitle;
+        if (window) {
+            SDL_SetWindowTitle(window, newTitle);
+        }
+    }
+}
+
+bool ModuleWindow::IsFullscreen() const {
+    if (window) {
+        return (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+    }
+    return false;
+}
+
+void ModuleWindow::SetFullscreen(bool fullscreen) {
+    if (window) {
+        SDL_SetWindowFullscreen(window, fullscreen);
+    }
+}
+
+bool ModuleWindow::IsBorderless() const {
+    if (window) {
+        return (SDL_GetWindowFlags(window) & SDL_WINDOW_BORDERLESS) != 0;
+    }
+    return false;
+}
+
+void ModuleWindow::SetBorderless(bool borderless) {
+    if (window) {
+        SDL_SetWindowBordered(window, !borderless);
+    }
+}
+
+bool ModuleWindow::IsResizable() const {
+    if (window) {
+        return (SDL_GetWindowFlags(window) & SDL_WINDOW_RESIZABLE) != 0;
+    }
+    return true;
+}
+
+void ModuleWindow::SetResizable(bool resizable) {
+    if (window) {
+        SDL_SetWindowResizable(window, resizable);
+    }
+}
+
+void ModuleWindow::SetSize(int w, int h) {
+    if (window && w > 0 && h > 0) {
+        width = w;
+        height = h;
+        SDL_SetWindowSize(window, w, h);
+    }
+}
+
+float ModuleWindow::GetOpacity() const {
+    if (window) {
+        return SDL_GetWindowOpacity(window);
+    }
+    return 1.0f;
+}
+
+void ModuleWindow::SetOpacity(float opacity) {
+    if (window) {
+        SDL_SetWindowOpacity(window, opacity);
     }
 }
 

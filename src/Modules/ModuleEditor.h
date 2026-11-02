@@ -2,6 +2,7 @@
 
 #include "Core/Module.h"
 #include <imgui.h>
+#include <cstddef>
 
 class GameObject;
 
@@ -21,16 +22,21 @@ private:
     void RenderViewportPanel();
     void RenderHierarchyPanel();
     void RenderInspectorPanel();
-    void RenderSettingsPanel();
-    void RenderHardwarePanel();
+    void RenderConfigurationPanel();
     void RenderConsolePanel();
 
     void RenderHierarchyNode(GameObject* go, const char* searchFilter, GameObject*& toDelete);
 
+    // Performance tracking history
+    static constexpr size_t PERFORMANCE_HISTORY_SIZE = 120;
+    float fpsHistory[PERFORMANCE_HISTORY_SIZE] = {};
+    float msHistory[PERFORMANCE_HISTORY_SIZE] = {};
+    size_t historyIndex = 0;
+    int plotMode = 0; // 0 = Histogram, 1 = Lines
+
     bool showHierarchy = true;
     bool showInspector = true;
-    bool showSettings = true;
-    bool showHardware = true;
+    bool showConfiguration = true;
     bool showViewport = true;
     bool showConsole = true;
     bool autoScrollConsole = true;

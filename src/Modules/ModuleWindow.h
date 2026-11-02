@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Module.h"
+#include <string>
 
 struct SDL_Window;
 
@@ -17,10 +18,26 @@ public:
     int GetHeight() const { return height; }
     void OnResize(int w, int h) { width = w; height = h; }
 
+    const char* GetTitle() const;
     void SetTitle(const char* title);
+
+    bool IsFullscreen() const;
+    void SetFullscreen(bool fullscreen);
+
+    bool IsBorderless() const;
+    void SetBorderless(bool borderless);
+
+    bool IsResizable() const;
+    void SetResizable(bool resizable);
+
+    void SetSize(int w, int h);
+
+    float GetOpacity() const;
+    void SetOpacity(float opacity);
 
 private:
     SDL_Window* window = nullptr;
     int width = 1280;
     int height = 720;
+    std::string title = "Castor Engine - OpenGL 4.6 (SDL3)";
 };

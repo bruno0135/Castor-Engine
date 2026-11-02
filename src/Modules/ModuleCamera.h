@@ -26,7 +26,7 @@ public:
     void Pan(float deltaX, float deltaY);
     void Reset();
 
-    // Focus & Framing (Task 3.1 & 3.2)
+    // Focus & Framing 
     void Focus(const glm::vec3& focusTarget, float focusDistance = 5.0f, bool smooth = true);
     void FocusOnSelected(bool smooth = true);
     bool IsTransitioning() const { return isTransitioning; }
@@ -64,7 +64,7 @@ public:
 private:
     uint64_t lastTicks = 0;
 
-    // Smooth transition state (Task 3.2)
+    // Smooth transition state 
     bool isTransitioning = false;
     float transitionTimer = 0.0f;
     float transitionDuration = 0.45f;
