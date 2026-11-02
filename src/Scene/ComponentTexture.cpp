@@ -5,34 +5,124 @@ ComponentTexture::ComponentTexture(GameObject* owner)
     : Component(owner, ComponentType::Texture) {
 }
 
+ComponentTexture::ComponentTexture(GameObject* owner, std::shared_ptr<Texture> tex)
+    : Component(owner, ComponentType::Texture) {
+    SetTexture(std::move(tex));
+}
+
+ComponentTexture::ComponentTexture(GameObject* owner, const std::string& filePath)
+    : Component(owner, ComponentType::Texture) {
+    LoadTexture(filePath);
+}
+
+ComponentTexture::ComponentTexture(GameObject* owner, GLuint textureID, int width, int height, const std::string& path)
+    : Component(owner, ComponentType::Texture) {
+    SetTextureData(textureID, width, height, path);
+}
+
+bool ComponentTexture::Init() {
+    return true;
+}
+
 void ComponentTexture::Update() {
-    // Nothing to update per-frame currently
+    // No per-frame work required
+}
+
+bool ComponentTexture::CleanUp() {
+    texture.reset();
+    textureID = 0;
+    path.clear();
+    width = 0;
+    height = 0;
+    useCheckerboard = false;
+    return true;
 }
 
 void ComponentTexture::SetTexture(std::shared_ptr<Texture> tex) {
     texture = std::move(tex);
-    useCheckerboard = false;
     if (texture && texture->IsValid()) {
-        LOG("[ComponentTexture] Texture set: '{}' ({}x{}, {})",
-            texture->GetPath(), texture->GetWidth(), texture->GetHeight(), texture->GetFormat());
-    }
-}
-
-void ComponentTexture::LoadTexture(const std::string& path) {
-    auto tex = TextureLoader::LoadTexture(path);
-    if (tex && tex->IsValid()) {
-        texture = tex;
-        useCheckerboard = false;
-        LOG("[ComponentTexture] Loaded texture from '{}' -> GL ID {}", path, tex->GetID());
+        textureID = texture->GetID();
+        path = texture->GetPath();
+        width = texture->GetWidth();
+        height = texture->GetHeight();
+        LOG("[ComponentTexture] Texture assigned: '{}' ({}x{}, ID: {})",
+            path, width, height, textureID);
     } else {
-        LOG("[ComponentTexture] ERROR: Failed to load texture from '{}'", path);
+        textureID = 0;
+        path.clear();
+        width = 0;
+        height = 0;
     }
 }
 
-void ComponentTexture::UseCheckerboard() {
-    texture = TextureLoader::GetCheckerboardTexture();
-    useCheckerboard = true;
-    LOG("[ComponentTexture] Using procedural checkerboard texture");
+bool ComponentTexture::LoadTexture(const std::string& filePath) {
+    auto tex = TextureLoader::LoadTexture(filePath);
+    if (tex && tex->IsValid()) {
+        SetTexture(tex);
+        return true;
+    }
+    LOG("[ComponentTexture] ERROR: Failed to load texture from '{}'", filePath);
+    return false;
+}
+
+void ComponentTexture::SetTextureData(GLuint inTextureId, int inWidth, int inHeight, const std::string& inPath) {
+    texture.reset();
+    textureID = inTextureId;
+    width = inWidth;
+    height = inHeight;
+    path = inPath;
+}
+
+GLuint ComponentTexture::GetActiveTextureID() const {
+    if (useCheckerboard) {
+        auto checker = TextureLoader::GetCheckerboardTexture();
+        if (checker && checker->IsValid()) {
+            return checker->GetID();
+        }
+    }
+    if (texture && texture->IsValid()) {
+        return texture->GetID();
+    }
+    return textureID;
+}
+
+GLuint ComponentTexture::GetOriginalTextureID() const {
+    if (texture && texture->IsValid()) {
+        return texture->GetID();
+    }
+    return textureID;
+}
+
+int ComponentTexture::GetWidth() const {
+    if (useCheckerboard) {
+        auto checker = TextureLoader::GetCheckerboardTexture();
+        if (checker && checker->IsValid()) {
+            return checker->GetWidth();
+        }
+    }
+    if (texture && texture->IsValid()) {
+        return texture->GetWidth();
+    }
+    return width;
+}
+
+int ComponentTexture::GetHeight() const {
+    if (useCheckerboard) {
+        auto checker = TextureLoader::GetCheckerboardTexture();
+        if (checker && checker->IsValid()) {
+            return checker->GetHeight();
+        }
+    }
+    if (texture && texture->IsValid()) {
+        return texture->GetHeight();
+    }
+    return height;
+}
+
+bool ComponentTexture::HasTexture() const {
+    if (useCheckerboard) return true;
+    if (texture && texture->IsValid()) return true;
+    return textureID != 0;
 }
 
 void ComponentTexture::Bind(unsigned int slot) const {
@@ -45,27 +135,21 @@ void ComponentTexture::Bind(unsigned int slot) const {
         }
     } else if (texture && texture->IsValid()) {
         texture->Bind(slot);
+    } else if (textureID != 0) {
+        glActiveTexture(GL_TEXTURE0 + slot);
+        glBindTexture(GL_TEXTURE_2D, textureID);
     }
 }
 
 void ComponentTexture::Unbind() const {
-    if (texture) {
+    if (useCheckerboard) {
+        auto checker = TextureLoader::GetCheckerboardTexture();
+        if (checker && checker->IsValid()) {
+            checker->Unbind();
+        }
+    } else if (texture && texture->IsValid()) {
         texture->Unbind();
+    } else if (textureID != 0) {
+        glBindTexture(GL_TEXTURE_2D, 0);
     }
-}
-
-std::string ComponentTexture::GetTexturePath() const {
-    if (useCheckerboard) return "Procedural Checkerboard";
-    if (texture) return texture->GetPath();
-    return "(ninguna)";
-}
-
-int ComponentTexture::GetWidth() const {
-    if (texture) return texture->GetWidth();
-    return 0;
-}
-
-int ComponentTexture::GetHeight() const {
-    if (texture) return texture->GetHeight();
-    return 0;
 }

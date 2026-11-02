@@ -2,6 +2,7 @@
 #include "Scene/GameObject.h"
 #include "Scene/ComponentTransform.h"
 #include "Scene/ComponentMesh.h"
+#include "Scene/ComponentTexture.h"
 #include <iostream>
 #include <cassert>
 #include <cmath>
@@ -29,7 +30,7 @@ public:
 
 static int RunTests() {
     std::cout << "========================================" << std::endl;
-    std::cout << " Running Castor Engine Unit Tests (2.2, 2.3) " << std::endl;
+    std::cout << " Running Castor Engine Unit Tests (2.2, 2.3, 2.4) " << std::endl;
     std::cout << "========================================" << std::endl;
 
     // Test 1: Component base lifecycle & owner reference
@@ -237,6 +238,79 @@ static int RunTests() {
         assert(meshComp->GetNumVertices() == 0);
         assert(meshComp->GetNumFaces() == 0);
         assert(meshComp->HasMesh() == false);
+
+        std::cout << " OK!" << std::endl;
+    }
+
+    // Test 6: ComponentTexture active texture ID, metadata & useCheckerboard toggle
+    {
+        std::cout << "[TEST 6] ComponentTexture ID, metadata & useCheckerboard toggle..." << std::flush;
+        GameObject go("TextureEntity");
+        ComponentTexture* texComp = go.AddComponent<ComponentTexture>();
+
+        assert(texComp != nullptr);
+        assert(texComp->GetOwner() == &go);
+        assert(texComp->GetType() == ComponentType::Texture);
+        assert(std::string(texComp->GetTypeName()) == "Texture");
+
+        // Initial state
+        assert(texComp->GetActiveTextureID() == 0);
+        assert(texComp->GetWidth() == 0);
+        assert(texComp->GetHeight() == 0);
+        assert(texComp->GetPath().empty());
+        assert(texComp->useCheckerboard == false);
+        assert(texComp->HasTexture() == false);
+
+        // Set texture data
+        const GLuint mockTexID = 42;
+        const int mockW = 512;
+        const int mockH = 512;
+        const std::string mockPath = "Assets/Baker_house.png";
+
+        texComp->SetTextureData(mockTexID, mockW, mockH, mockPath);
+
+        assert(texComp->GetActiveTextureID() == mockTexID);
+        assert(texComp->GetTextureID() == mockTexID);
+        assert(texComp->GetOriginalTextureID() == mockTexID);
+        assert(texComp->GetWidth() == mockW);
+        assert(texComp->GetHeight() == mockH);
+        assert(texComp->GetOriginalWidth() == mockW);
+        assert(texComp->GetOriginalHeight() == mockH);
+        assert(texComp->GetPath() == mockPath);
+        assert(texComp->HasTexture() == true);
+
+        // Toggle to Checkerboard
+        texComp->useCheckerboard = true;
+        assert(texComp->IsUsingCheckerboard() == true);
+        assert(texComp->HasTexture() == true);
+
+        // When toggled to checkerboard, original metadata is preserved!
+        assert(texComp->GetOriginalTextureID() == mockTexID);
+        assert(texComp->GetOriginalWidth() == mockW);
+        assert(texComp->GetOriginalHeight() == mockH);
+        assert(texComp->GetPath() == mockPath);
+
+        // Toggle back to real texture
+        texComp->useCheckerboard = false;
+        assert(texComp->IsUsingCheckerboard() == false);
+        assert(texComp->GetActiveTextureID() == mockTexID);
+        assert(texComp->GetWidth() == mockW);
+        assert(texComp->GetHeight() == mockH);
+        assert(texComp->GetPath() == mockPath);
+
+        // Toggle method
+        texComp->ToggleCheckerboard();
+        assert(texComp->useCheckerboard == true);
+        texComp->ToggleCheckerboard();
+        assert(texComp->useCheckerboard == false);
+
+        // CleanUp
+        texComp->CleanUp();
+        assert(texComp->GetActiveTextureID() == 0);
+        assert(texComp->GetWidth() == 0);
+        assert(texComp->GetHeight() == 0);
+        assert(texComp->GetPath().empty());
+        assert(texComp->useCheckerboard == false);
 
         std::cout << " OK!" << std::endl;
     }
