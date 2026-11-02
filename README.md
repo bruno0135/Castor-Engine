@@ -102,35 +102,6 @@ La navegación en el espacio 3D se realiza interactuando sobre la ventana **Scen
 
 ---
 
-## ✨ Extras y Mejoras Implementadas
-
-1. **Visualizador de Normales Avanzado (`NormalVisualizer`)**:
-   * Generación dinámica de líneas de depuración en GPU (`GL_LINES`) con shader optimizado específico.
-   * **Normales de Vértice**: Representadas en color magenta desde cada vértice en la dirección de su normal.
-   * **Normales de Cara**: Representadas en color cian desde el baricentro de cada triángulo.
-   * Control dinámico de longitud de línea y activación independiente desde el Inspector o la Configuración.
-2. **Sistema Drag & Drop Universal**:
-   * Detección automática por extensión sin bloquear el hilo principal.
-   * Soporte simultáneo para mallas geométricas y mapas de textura.
-3. **Generador Procedural de Textura Damero (Checkerboard)**:
-   * Generación algorítmica de un patrón ajedrezado de $64 \times 64$ píxeles sin necesidad de ficheros externos.
-   * Permite verificar el mapeado de coordenadas UV de cualquier modelo inmediatamente.
-4. **Enfoque Suave de Cámara con Bounding Box Dinámico**:
-   * Al pulsar la tecla `F`, el motor calcula automáticamente la caja englobante (AABB) de la jerarquía seleccionada y deduce la distancia óptima en base al campo de visión (FOV).
-   * La transición utiliza una función cúbica *SmoothStep* ($3t^2 - 2t^3$) para lograr un desplazamiento fluido sin saltos de cámara.
-5. **Monitor de Rendimiento en Tiempo Real**:
-   * Gráficas históricas de los últimos 120 fotogramas tanto para **FPS** como para **Tiempo por Frame (ms)**.
-   * Selección entre modo **Histograma** y modo **Líneas**.
-   * Cálculo en vivo de valores mínimo, máximo y media.
-6. **Inspección de Hardware y Recursos del Sistema**:
-   * Lectura de información de la GPU (`GL_VENDOR`, `GL_RENDERER`, `GL_VERSION`, `GL_SHADING_LANGUAGE_VERSION`).
-   * Lectura de memoria RAM del proceso y memoria total del sistema (`GetProcessMemoryInfo`).
-   * Detección de núcleos de CPU lógicos.
-   * Detección de memoria VRAM dedicada y disponible mediante extensiones `NVX_gpu_memory_info` o `ATI_meminfo`.
-7. **Estilo Visual e Integración High-DPI**:
-   * Carga de fuentes vectoriales del sistema (*Segoe UI* a 17px) con oversampling subpíxel.
-   * Paleta oscura profesional (*Dark Slate Theme*) con bordes redondeados, contraste mejorado y distribución persistente.
-
 ---
 
 ## 👨‍🏫 Notas para el Profesor
@@ -184,23 +155,6 @@ El proyecto incluye un script que localiza automáticamente CMake y el compilado
 ```
 El ejecutable resultante se ubicará en `build\Release\CastorEngine.exe`.
 
-### Método 2: CMake por Línea de Comandos
-```powershell
-# 1. Configurar el proyecto
-cmake -B build -S . -A x64
-
-# 2. Compilar en configuración Release
-cmake --build build --config Release
-
-# 3. Ejecutar
-.\build\Release\CastorEngine.exe
-```
-
-### Método 3: Visual Studio 2022
-1. Abrir Visual Studio 2022 y seleccionar **"Abrir una carpeta local"** (*Open Folder*), seleccionando la raíz del repositorio.
-2. Visual Studio detectará automáticamente el archivo [`CMakeLists.txt`](CMakeLists.txt) y el manifiesto [`vcpkg.json`](vcpkg.json).
-3. Seleccionar el destino de inicio `CastorEngine.exe` y la configuración deseada (`Release` recomendada).
-4. Compilar y ejecutar mediante `F5` o `Ctrl + F5`.
 
 ---
 
