@@ -9,6 +9,7 @@
 #include "Scene/ComponentMesh.h"
 #include "Scene/ComponentTexture.h"
 #include "Scene/ComponentTransform.h"
+#include "Scene/CameraComponent.h"
 #include "Scene/GameObject.h"
 #include <glad/glad.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -291,6 +292,18 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
         if (tid != 0) {
             glBindTexture(GL_TEXTURE_2D, 0);
         }
+    }
+
+    // Dibuja frustum si el GameObject contiene CameraComponent activo
+    auto* camComp = go->GetComponent<CameraComponent>();
+    if (camComp && camComp->IsActive() && camComp->showFrustum) {
+        if (camComp->IsMatchingViewportAspectRatio() && App->camera) {
+            camComp->SetAspectRatio(App->camera->GetAspectRatio());
+        }
+        glm::mat4 view = App->camera ? App->camera->GetViewMatrix() : glm::mat4(1.0f);
+        glm::mat4 proj = App->camera ? App->camera->GetProjectionMatrix() : glm::mat4(1.0f);
+        camComp->DrawFrustum(view, proj);
+        defaultShader->Use();
     }
 
     for (const auto& child : go->GetChildren()) {
