@@ -20,7 +20,6 @@ project(CastorEngine LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(fmt CONFIG REQUIRED)
 find_package(SDL3 CONFIG REQUIRED)
 find_package(glad CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
@@ -47,7 +46,6 @@ target_include_directories(CastorEngine PRIVATE
 )
 
 target_link_libraries(CastorEngine PRIVATE
-    fmt::fmt
     SDL3::SDL3
     glad::glad
     glm::glm

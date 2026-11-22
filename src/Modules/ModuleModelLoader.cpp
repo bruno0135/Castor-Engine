@@ -12,6 +12,7 @@
 #include <assimp/version.h>
 #include <chrono>
 #include <filesystem>
+#include <format>
 
 ModuleModelLoader::ModuleModelLoader() = default;
 
@@ -23,7 +24,7 @@ bool ModuleModelLoader::Init() {
     LOG("================ INITIALIZING 3D & IMAGE LIBRARIES ================");
 
     // 1. Assimp Initialization & Version Logging
-    assimpVersion = fmt::format("{}.{}.{}", aiGetVersionMajor(), aiGetVersionMinor(), aiGetVersionRevision());
+    assimpVersion = std::format("{}.{}.{}", aiGetVersionMajor(), aiGetVersionMinor(), aiGetVersionRevision());
     LOG("[Assimp] Open Asset Import Library initialized successfully (Version: {})", assimpVersion);
 
     // 2. DevIL Initialization via TextureLoader
@@ -35,27 +36,11 @@ bool ModuleModelLoader::Init() {
 
     LOG("====================================================================");
 
-    // Auto-load BakerHouse or fallback test model if available at startup
-    const std::vector<std::string> defaultPaths = {
-        "Assets/BakerHouse.fbx",
-        "Assets/baker_house.fbx",
-        "../../Assets/BakerHouse.fbx",
-        "../../Assets/baker_house.fbx",
-        "../Assets/BakerHouse.fbx",
-        "../Assets/baker_house.fbx",
-        "Resources/BakerHouse.fbx",
-        "Resources/baker_house.fbx",
-        "../../Resources/BakerHouse.fbx",
-        "Assets/test_cube.obj",
-        "../../Assets/test_cube.obj"
-    };
-
-    for (const auto& path : defaultPaths) {
-        if (std::filesystem::exists(path)) {
-            LOG("[Assimp] Auto-loading startup model: '{}'", path);
-            LoadModel(path);
-            break;
-        }
+    // Auto-load BakerHouse if available at startup
+    const std::string defaultPath = "Assets/BakerHouse.fbx";
+    if (std::filesystem::exists(defaultPath)) {
+        LOG("[Assimp] Auto-loading startup model: '{}'", defaultPath);
+        LoadModel(defaultPath);
     }
 
     return true;
@@ -115,47 +100,21 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
     LOG("[Assimp] Traversing scene node hierarchy...");
     ProcessNode(scene->mRootNode, scene, model->rootNode, *model, 0);
 
-    // 3. Auto-detect and load diffuse texture for model if available
+    // 3. Auto-detect and load diffuse texture for model if available directly from material path
     std::shared_ptr<Texture> modelTexture = nullptr;
 
-    // 3a. Check embedded / referenced material diffuse texture
     for (unsigned int m = 0; m < scene->mNumMaterials; ++m) {
         aiString texPath;
         if (scene->mMaterials[m]->GetTexture(aiTextureType_DIFFUSE, 0, &texPath) == AI_SUCCESS) {
-            std::filesystem::path fullPath = std::filesystem::path(model->directory) / texPath.C_Str();
+            std::filesystem::path tp(texPath.C_Str());
+            std::filesystem::path fullPath = std::filesystem::path(model->directory) / tp;
+            if (!std::filesystem::exists(fullPath)) {
+                fullPath = std::filesystem::path(model->directory) / tp.filename();
+            }
             if (std::filesystem::exists(fullPath)) {
                 modelTexture = TextureLoader::LoadTexture(fullPath.string());
                 if (modelTexture) {
                     LOG("[Assimp] Loaded diffuse texture from material: '{}'", fullPath.string());
-                    break;
-                }
-            }
-        }
-    }
-
-    // 3b. Fallback: Search directory for common matching texture names (e.g. Baker_house.png)
-    if (!modelTexture) {
-        const std::vector<std::string> candidates = {
-            (std::filesystem::path(model->directory) / (model->name + ".png")).string(),
-            (std::filesystem::path(model->directory) / (model->name + ".dds")).string(),
-            (std::filesystem::path(model->directory) / (model->name + ".tga")).string(),
-            (std::filesystem::path(model->directory) / "Baker_house.png").string(),
-            (std::filesystem::path(model->directory) / "baker_house.png").string(),
-            "Assets/Baker_house.png",
-            "Assets/BakerHouse.png",
-            "../../Assets/Baker_house.png",
-            "../../Assets/BakerHouse.png",
-            "../Assets/Baker_house.png",
-            "../Assets/BakerHouse.png",
-            "Resources/Baker_house.png",
-            "../../Resources/Baker_house.png"
-        };
-
-        for (const auto& candidate : candidates) {
-            if (std::filesystem::exists(candidate)) {
-                modelTexture = TextureLoader::LoadTexture(candidate);
-                if (modelTexture) {
-                    LOG("[Assimp] Auto-associated texture file: '{}'", candidate);
                     break;
                 }
             }
@@ -172,7 +131,7 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
         }
     }
 
-    //  Instantiate GameObject hierarchy in the Scene: one GameObject per imported mesh 
+    // Instantiate GameObject hierarchy in the Scene: one GameObject per imported mesh
     if (App && App->GetRootGameObject()) {
         GameObject* sceneRoot = App->GetRootGameObject();
         GameObject* modelGO = sceneRoot->CreateChild(model->name);
@@ -182,10 +141,10 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
             const auto& mesh = model->meshes[i];
             if (!mesh) continue;
 
-            std::string meshName = mesh->GetName().empty() ? fmt::format("Mesh_{}", i) : mesh->GetName();
+            std::string meshName = mesh->GetName().empty() ? std::format("Mesh_{}", i) : mesh->GetName();
             GameObject* meshGO = modelGO->CreateChild(meshName);
 
-            // 3 componentes mínimos requeridos: Transform (creado por GameObject), Mesh, Texture
+            // 3 componentes requeridos: Transform (creado por GameObject), Mesh, Texture
             meshGO->AddComponent<ComponentMesh>(mesh);
             meshGO->AddComponent<ComponentTexture>(model->diffuseTexture);
         }
@@ -231,7 +190,7 @@ GameObject* ModuleModelLoader::BuildGameObjectHierarchy(const aiNode* node, cons
     );
     go->GetTransform()->SetLocalMatrix(localMat);
 
-    // Attach minimum 3 components: Transform (created by GameObject), Mesh, Texture
+    // Attach 3 components: Transform (created by GameObject), Mesh, Texture
     if (node->mNumMeshes == 1) {
         unsigned int meshIdx = node->mMeshes[0];
         if (meshIdx < meshes.size()) {
@@ -262,8 +221,6 @@ GameObject* ModuleModelLoader::BuildGameObjectHierarchy(const aiNode* node, cons
             subGO->AddComponent<ComponentTexture>(texture);
         }
     } else {
-        // Grouping node with 0 meshes: still attaches ComponentMesh and ComponentTexture
-        // to strictly satisfy "Cada GameObject tendrá que tener, como mínimo, 3 componentes"
         go->AddComponent<ComponentMesh>();
         go->AddComponent<ComponentTexture>(texture);
     }
@@ -353,7 +310,7 @@ std::shared_ptr<Mesh> ModuleModelLoader::ProcessMesh(const aiMesh* mesh, const a
     }
 
     auto createdMesh = std::make_shared<Mesh>(vertices, indices);
-    std::string meshName = mesh->mName.length > 0 ? mesh->mName.C_Str() : fmt::format("Mesh_{}", meshIndex);
+    std::string meshName = mesh->mName.length > 0 ? mesh->mName.C_Str() : std::format("Mesh_{}", meshIndex);
     createdMesh->SetName(meshName);
 
     LOG("    [Mesh #{}] '{}': {} vertices, {} faces, {} indices (Normals: {}, UVs: {})",

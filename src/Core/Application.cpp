@@ -6,6 +6,7 @@
 #include "Modules/ModuleRender.h"
 #include "Modules/ModuleEditor.h"
 #include "Modules/ModuleModelLoader.h"
+#include "Modules/ModuleScene.h"
 
 Application* App = nullptr;
 
@@ -16,14 +17,16 @@ Application::Application() {
     render = new ModuleRender();
     input  = new ModuleInput();
     camera = new ModuleCamera();
+    scene  = new ModuleScene();
     editor = new ModuleEditor();
     modelLoader = new ModuleModelLoader();
 
     // Module execution order:
-    // window -> input -> camera -> editor (resizes FBO) -> modelLoader -> render (draws scene into FBO)
+    // window -> input -> camera -> scene -> editor (resizes FBO) -> modelLoader -> render (draws scene into FBO)
     modules.push_back(window);
     modules.push_back(input);
     modules.push_back(camera);
+    modules.push_back(scene);
     modules.push_back(editor);
     modules.push_back(modelLoader);
     modules.push_back(render);
@@ -40,6 +43,7 @@ Application::~Application() {
     render = nullptr;
     input = nullptr;
     camera = nullptr;
+    scene = nullptr;
     editor = nullptr;
     modelLoader = nullptr;
     App = nullptr;
@@ -48,13 +52,8 @@ Application::~Application() {
 bool Application::Init() {
     LOG("Initializing Castor Engine...");
 
-    // Create scene root GameObject
-    rootGameObject = std::make_unique<GameObject>("Scene");
-    rootGameObject->Init();
-
-    // Init order: window and render first (OpenGL context), then modelLoader (Assimp & DevIL), input, camera, editor
-    // This is different from the update order because editor->Init() needs the GL context from render
-    Module* initOrder[] = { window, render, modelLoader, input, camera, editor };
+    // Init order: window and render first (OpenGL context), then modelLoader, input, camera, scene, editor
+    Module* initOrder[] = { window, render, modelLoader, input, camera, scene, editor };
     for (Module* mod : initOrder) {
         if (!mod->Init()) {
             LOG("Module initialization failed!");
@@ -77,12 +76,7 @@ UpdateStatus Application::Update() {
         }
     }
 
-    // 2. Scene Graph Update
-    if (rootGameObject) {
-        rootGameObject->Update();
-    }
-
-    // 3. Module Update
+    // 2. Module Update (includes scene graph update via ModuleScene)
     for (Module* mod : modules) {
         status = mod->Update();
         if (status != UPDATE_CONTINUE) {
@@ -90,7 +84,7 @@ UpdateStatus Application::Update() {
         }
     }
 
-    // 4. PostUpdate
+    // 3. PostUpdate
     for (Module* mod : modules) {
         status = mod->PostUpdate();
         if (status != UPDATE_CONTINUE) {
@@ -108,10 +102,8 @@ bool Application::CleanUp() {
     LOG("Shutting down Castor Engine...");
     bool ret = true;
 
-    selectedGameObject = nullptr;
-
     // Shutdown in reverse dependency order:
-    // 1. Editor (ImGui backends must shut down while OpenGL context and window are alive)
+    // 1. Editor
     if (editor) {
         if (!editor->CleanUp()) ret = false;
     }
@@ -124,27 +116,40 @@ bool Application::CleanUp() {
         if (!input->CleanUp()) ret = false;
     }
 
-    // 3. Scene Graph GameObjects (buffers, textures, shaders released while OpenGL context is alive)
-    if (rootGameObject) {
-        rootGameObject->CleanUp();
-        rootGameObject.reset();
+    // 3. Scene Graph GameObjects
+    if (scene) {
+        if (!scene->CleanUp()) ret = false;
     }
 
-    // 4. ModelLoader (releases cached models & textures while OpenGL context is alive)
+    // 4. ModelLoader
     if (modelLoader) {
         if (!modelLoader->CleanUp()) ret = false;
     }
 
-    // 5. Render (deletes shaders, FBOs, and destroys OpenGL context)
+    // 5. Render
     if (render) {
         if (!render->CleanUp()) ret = false;
     }
 
-    // 6. Window (destroys SDL window and quits SDL)
+    // 6. Window
     if (window) {
         if (!window->CleanUp()) ret = false;
     }
 
     LOG("Castor Engine shut down cleanly.");
     return ret;
+}
+
+GameObject* Application::GetRootGameObject() const {
+    return scene ? scene->GetRootGameObject() : nullptr;
+}
+
+GameObject* Application::GetSelectedGameObject() const {
+    return scene ? scene->GetSelectedGameObject() : nullptr;
+}
+
+void Application::SetSelectedGameObject(GameObject* go) {
+    if (scene) {
+        scene->SetSelectedGameObject(go);
+    }
 }

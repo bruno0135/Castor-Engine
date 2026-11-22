@@ -37,7 +37,6 @@ public:
     Framebuffer* GetFramebuffer() const { return framebuffer.get(); }
 
     // Render configuration
-    bool depthTest = true;
     bool cullFace = false; // Desactivado por defecto para evitar descartar caras accidentales
     bool cullBack = true; // true = GL_BACK, false = GL_FRONT
     bool wireframe = false;
@@ -45,15 +44,14 @@ public:
     glm::vec4 clearColor{0.10f, 0.10f, 0.12f, 1.0f};
 
     // VSync configuration
-    bool vsync = true;
     void SetVSync(bool enable);
     bool GetVSync() const { return vsync; }
 
-    // Driver information
-    std::string glVendor;
-    std::string glRenderer;
-    std::string glVersion;
-    std::string glslVersion;
+    // Driver information accessors
+    const std::string& GetGLVendor() const { return glVendor; }
+    const std::string& GetGLRenderer() const { return glRenderer; }
+    const std::string& GetGLVersion() const { return glVersion; }
+    const std::string& GetGLSLVersion() const { return glslVersion; }
 
     // Texture configuration
     enum class TextureMode {
@@ -86,5 +84,13 @@ private:
     std::unique_ptr<Shader> defaultShader;
 
     std::shared_ptr<Mesh> gridMesh;
+
+    // Driver strings (private, accessible via getters)
+    std::string glVendor;
+    std::string glRenderer;
+    std::string glVersion;
+    std::string glslVersion;
+
+    bool vsync = true;
     bool isCleanedUp = false;
 };

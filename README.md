@@ -24,15 +24,17 @@
 ## 🚀 Características Principales
 
 ### 1. Arquitectura Modular y Scene Graph (ECS-lite)
-* **Bucle Principal Modular**: Implementación de la clase `Application` que orquesta la ejecución jerárquica de subsistemas (`ModuleWindow`, `ModuleInput`, `ModuleCamera`, `ModuleEditor`, `ModuleModelLoader`, `ModuleRender`) con ciclo de vida estricto (`Init()`, `PreUpdate()`, `Update()`, `PostUpdate()`, `CleanUp()`).
-* **Jerarquía de Escena (Scene Graph)**: Estructura en árbol de `GameObject` con relaciones padre-hijo, permitiendo transformaciones compuestas y propagación de matrices globales en cascada.
+* **Módulo de Escena (`ModuleScene`)**: Módulo dedicado a la gestión integral del Scene Graph, ciclo de vida de los GameObjects, búsqueda, selección y operaciones diferidas de re-emparentado y destrucción.
+* **Bucle Principal Modular**: Implementación de la clase `Application` que orquesta la ejecución jerárquica de subsistemas (`ModuleWindow`, `ModuleInput`, `ModuleCamera`, `ModuleScene`, `ModuleEditor`, `ModuleModelLoader`, `ModuleRender`) con ciclo de vida estricto (`Init()`, `PreUpdate()`, `Update()`, `PostUpdate()`, `CleanUp()`).
+* **Jerarquía de Escena (Scene Graph)**: Estructura en árbol de `GameObject` con relaciones padre-hijo, permitiendo transformaciones compuestas y propagación de matrices globales en cascada. Al cambiar de padre o desvincular un objeto, **se recalcula automáticamente la matriz local para preservar la posición, rotación y escala globales en el espacio 3D**.
 * **Sistema de Componentes**:
   * **`ComponentTransform`**: Posición, rotación (Euler) y escala locales/globales con cálculo matricial optimizado mediante **GLM**.
-  * **`ComponentMesh`**: Administración de buffers de GPU (VAO, VBO, EBO), conteo de geometrías (vértices, caras, índices) y enlace con el visualizador de normales.
-  * **`ComponentTexture`**: Gestión de texturas difusas asignadas, dimensiones, canales, ID de GPU y alternancia con textura damero.
+  * **`ComponentMesh`**: Administración de buffers de GPU (VAO, VBO, EBO), conteo de geometrías (vértices, caras, índices), visualizador de normales y opción de eliminación directa desde el Inspector.
+  * **`ComponentTexture`**: Gestión de texturas difusas asignadas, dimensiones, canales, ID de GPU, alternancia con textura damero, carga manual de archivos y opción de eliminación directa desde el Inspector.
 
 ### 2. Pipeline de Renderizado Moderno (OpenGL 4.6 Core)
 * **Contexto OpenGL 4.6 Core**: Inicialización a través de SDL3 con doble búfer, depth buffer de 24 bits y stencil buffer de 8 bits.
+* **Gestión de Depth Test**: Activación automática del `GL_DEPTH_TEST` en el render pass 3D según los requerimientos de la pasada de dibujado.
 * **Off-Screen Rendering (Framebuffer Object - FBO)**: Renderizado completo de la escena 3D a una textura acoplada dinámicamente en el viewport de ImGui, adaptando el aspect ratio y la resolución en tiempo real sin distorsión.
 * **Shaders GLSL Modernos**: Compilación en tiempo de ejecución, linkado y comprobación de errores para shaders `#version 460 core` con transferencia de matrices uniform (`model_matrix`, `view`, `projection`).
 * **Primitivas Paramétricas 3D**:
@@ -43,16 +45,18 @@
   * Pirámide de base cuadrangular.
 
 ### 3. Carga e Importación de Activos (Assimp & DevIL)
-* **Carga Universal de Modelos 3D**: Procesamiento de archivos `.fbx`, `.obj`, `.dae`, `.blend`, `.3ds`, `.ply`, `.stl`, `.gltf`, `.glb` mediante **Assimp**, reconstruyendo la jerarquía de nodos en GameObjects independientes.
+* **Carga Universal de Modelos 3D**: Procesamiento de archivos `.fbx`, `.obj`, `.dae`, `.blend`, `.3ds`, `.ply`, `.stl`, `.gltf`, `.glb` mediante **Assimp**, reconstruyendo la jerarquía de nodos en GameObjects independientes y resolviendo las rutas de texturas directamente a partir de la información del material sin fallbacks arbitrarios.
 * **Carga de Texturas**: Decodificación multiformato (`.png`, `.dds`, `.jpg`, `.jpeg`, `.tga`, `.bmp`) mediante **DevIL** con asignación automática de parámetros de filtrado y envoltura (`GL_REPEAT`, `GL_LINEAR_MIPMAP_LINEAR`).
-* **Soporte Drag & Drop**: Arrastre de archivos directamente desde el explorador del sistema a la ventana para instanciar modelos o asignar texturas instantáneamente.
+* **Soporte Drag & Drop**:
+  * Arrastre de archivos 3D (`.fbx`, `.obj`, etc.) para instanciarlos en la escena.
+  * Arrastre de texturas (`.png`, `.jpg`, etc.) asignándolas directamente al **GameObject seleccionado** en el Inspector y a sus mallas descendientes.
 
 ### 4. Editor Integrado con Dear ImGui (Docking)
 * **Entorno Multiventana Dockable**: Espacio de trabajo personalizable y desacoplable.
 * **Scene Viewport**: Visualización de la escena interactiva con detección de foco/hover.
-* **Hierarchy Panel**: Árbol de la escena con filtrado de búsqueda en tiempo real, selección de nodos, adición y eliminación de entidades.
-* **Inspector Panel**: Inspección y edición de componentes `Transform`, `Mesh` (con estadísticas) y `Texture` (con previsualización e información de archivo).
-* **Configuration Panel**: Modificación de parámetros de render (Depth Test, Cull Face, Wireframe, VSync), ajustes de ventana, monitor de entrada y perfilado de rendimiento.
+* **Hierarchy Panel**: Árbol de la escena con filtrado de búsqueda en tiempo real, selección de nodos, adición y eliminación de entidades. Soporte para re-emparentado por Drag & Drop diferido seguro (sin errores de iteración en ImGui) y opción de desvincular a la raíz de la escena.
+* **Inspector Panel**: Inspección y edición de componentes `Transform`, `Mesh` y `Texture` con posibilidad de **añadir y borrar componentes**, así como cargar o cambiar texturas interactivamente.
+* **Configuration Panel**: Modificación de parámetros de render (Cull Face, Wireframe, VSync), ajustes de ventana, monitor de entrada y perfilado de rendimiento. Encapsulación limpia con getters/setters para información del controlador gráfico.
 * **Console Panel**: Salida en tiempo real de los logs del motor con filtrado y auto-scroll.
 * **Ventana About**: Información del proyecto, enlaces a miembros, licencias y versiones de dependencias.
 
@@ -82,79 +86,48 @@ La navegación en el espacio 3D se realiza interactuando sobre la ventana **Scen
 
 * **Arrastrar y Soltar (Drag & Drop)**:
   * Arrastra cualquier archivo 3D compatible (`.fbx`, `.obj`, etc.) sobre la ventana para cargarlo en la escena.
-  * Arrastra un archivo de textura (`.png`, `.dds`, etc.) sobre la ventana para asignarlo al objeto o modelo activo.
-* **Barra de Menús Superior**:
-  * **`File`**: Permite cerrar la aplicación (`Alt+F4`).
-  * **`View`**: Activa o desactiva paneles individuales (`Viewport`, `Console`, `Hierarchy`, `Inspector`, `Configuration`) y permite restablecer la distribución inicial (**`Reset Layout`**).
-  * **`GameObject`**:
-    * `Create Empty`: Crea un objeto vacío en la escena (o como hijo del seleccionado).
-    * `3D Object`: Crea primitivas directamente en la escena (`Cube`, `Sphere`, `Cylinder`, `Pyramid`).
-  * **`Camera`**: Opciones de centrado de vista y reseteo.
-  * **`Help`**: Enlaces directos al repositorio, reporte de incidencias, descargas y cuadro de diálogo `About Castor Engine`.
+  * Selecciona un objeto en la jerarquía y arrastra un archivo de textura (`.png`, `.dds`, etc.) sobre la ventana para asignárselo instantáneamente.
 * **Panel Hierarchy**:
   * Haz clic en cualquier objeto para seleccionarlo e inspeccionar sus propiedades.
-  * Usa la barra de búsqueda para filtrar objetos por nombre.
-  * Pulsa el botón `🗑` o usa la tecla `Supr` para eliminar el objeto seleccionado.
+  * Arrastra un objeto sobre otro para re-emparentarlo (se preserva la transformación global).
+  * Arrastra un objeto al fondo de la jerarquía o usa el menú contextual `Detach to Scene Root` para desvincularlo.
 * **Panel Inspector**:
-  * Ajusta la posición, rotación y escala de forma interactiva con los campos deslizables (*drag sliders*).
-  * Activa la visualización de normales de vértices o de caras.
-  * Alterna entre la textura difusa original y la textura damero (*checkerboard*).
-
----
-
----
-
-## 👨‍🏫 Notas para el Profesor
-
-Esta sección resume las indicaciones para facilitar la corrección y evaluación del proyecto:
-
-### 1. Activos Incluidos para Prueba
-En la carpeta [`Assets/`](Assets/) se proporcionan diversos modelos y texturas para evaluar todas las capacidades del motor:
-* **`BakerHouse.fbx` & `Baker_house.png`**: Modelo de referencia de la práctica, cargado automáticamente al arrancar la aplicación si se encuentra en la ruta de trabajo.
-* **`Pixel_Pistol.fbx` & `T_MK23.png`**: Modelo de prueba adicional con jerarquía de nodos.
-* **`pixel_vityaz_release.fbx` & `T_Wep_Vityaz_D.png`**: Modelo con geometría compleja.
-* **`test_cube.obj`**: Modelo ligero para validación rápida de carga en formato OBJ.
-
-### 2. Guía Rápida de Verificación de Criterios
-
-1. **Carga Automática**:
-   * Al iniciar el motor, `BakerHouse.fbx` se carga automáticamente con su jerarquía de nodos, malla y textura correspondiente (`Baker_house.png`).
-2. **Prueba de Drag & Drop**:
-   * Arrastrar cualquier archivo desde la carpeta `Assets/` (por ejemplo `Pixel_Pistol.fbx`) y soltarlo dentro de la ventana de la aplicación. Se creará la jerarquía en el árbol de escena y se visualizará en el viewport.
-   * Arrastrar a continuación una textura (`.png`) para comprobar su sustitución en tiempo real.
-3. **Controles de Cámara y Tecla 'F'**:
-   * Seleccionar cualquier nodo en la jerarquía y pulsar la tecla **`F`**: la cámara realizará una transición suave hacia el centro geométrico del objeto ajustando la distancia según su tamaño.
-   * Mantener el **clic derecho** y desplazarse con **WASD** + **Q/E** y **SHIFT** para comprobar el vuelo 3D.
-   * Probar **Alt + Clic Izquierdo** para orbitar alrededor del objeto seleccionado.
-4. **Inspección de Jerarquía y Componentes**:
-   * En la ventana **Hierarchy**, expandir los nodos para verificar que la estructura de la escena refleja con fidelidad los nodos del archivo original.
-   * En el **Inspector**, comprobar la visualización de los componentes `Transform`, `Mesh` (con conteo de vértices, caras e índices) y `Texture`.
-   * En el componente `Texture`, alternar la casilla **"Textura Damero (Checkerboard)"** para verificar las coordenadas UV.
-5. **Visualización de Normales**:
-   * En el **Inspector** (o en la pestaña *Renderer* de la ventana *Configuration*), marcar las casillas **"Normales de Vértice"** y **"Normales de Cara"**. Ajustar el control deslizante de longitud de normales para apreciar su orientación en el espacio.
-6. **Ventana Configuration y Hardware**:
-   * Abrir la pestaña **Renderer** para conmutar `Depth Test`, `Cull Face`, `Wireframe` y `VSync`.
-   * Inspeccionar la sección **Información del Sistema** para revisar los datos de CPU, RAM, GPU y VRAM.
-   * Comprobar la gráfica de rendimiento interactiva (Histograma vs Líneas).
-7. **Ventana About**:
-   * Acceder a `Help -> About Castor Engine...` para verificar los enlaces a los repositorios de los miembros del equipo, las licencias y la versión de las bibliotecas utilizadas.
+  * Modifica `Position`, `Rotation` y `Scale`.
+  * **Borrar Componentes**: Puedes pulsar los botones dedicados para borrar `ComponentMesh` o `ComponentTexture`.
+  * **Cargar Textura**: Introduce una ruta local o haz drag & drop para asignar una textura al objeto.
 
 ---
 
 ## 🛠️ Compilación y Ejecución
 
 ### Requisitos del Sistema
-* **Sistema Operativo**: Windows 10/11 (x64).
-* **Compilador**: Microsoft Visual C++ (MSVC) con soporte completo para C++20 (Visual Studio 2022 v17.0+).
+* **Compilador**: Microsoft Visual C++ (MSVC), GCC o Clang con soporte completo para C++20.
 * **CMake**: Versión 3.22 o superior.
+* **Gestor de paquetes**: [vcpkg](https://github.com/microsoft/vcpkg) (se utiliza en modo manifiesto con `vcpkg.json`).
 
-### Método 1: Script Automatizado (`build.bat`)
-El proyecto incluye un script que localiza automáticamente CMake y el compilador de Visual Studio, configura las dependencias y compila en modo Release:
+### Método 1: Estándar con CMake y vcpkg (Multiplataforma)
+Puedes compilar directamente desde terminal usando CMake sin depender de scripts propietarios:
+
+```bash
+# 1. Configurar el proyecto (vcpkg resolverá automáticamente las dependencias del vcpkg.json)
+cmake -B build -S .
+
+# 2. Compilar en modo Release
+cmake --build build --config Release
+```
+
+Si tienes `vcpkg` en una ruta personalizada, pasa la toolchain:
+```bash
+cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE="/ruta/a/vcpkg/scripts/buildsystems/vcpkg.cmake"
+cmake --build build --config Release
+```
+
+### Método 2: Script Automatizado para Windows (`build.bat`)
+Para mayor comodidad en entornos Windows, se proporciona un script batch:
 ```bat
 .\build.bat
 ```
 El ejecutable resultante se ubicará en `build\Release\CastorEngine.exe`.
-
 
 ---
 
@@ -170,7 +143,6 @@ Todas las bibliotecas externas utilizadas se distribuyen bajo licencias permisiv
 | **Assimp** | 5.4.x | Importación y procesado de jerarquías y modelos 3D | BSD 3-Clause | [assimp.org](https://www.assimp.org/) |
 | **DevIL** | 1.8.x | Carga y descompresión de formatos de imagen | LGPL v2.1 | [openil.sourceforge.net](https://openil.sourceforge.net/) |
 | **GLM** | 0.9.9.x | Álgebra lineal, transformaciones y operaciones matemáticas | Happy Bunny / MIT | [github.com/g-truc/glm](https://github.com/g-truc/glm) |
-| **fmt** | 10.x | Formateo eficiente y seguro de cadenas de texto | MIT License | [fmt.dev](https://fmt.dev/) |
 
 ---
 

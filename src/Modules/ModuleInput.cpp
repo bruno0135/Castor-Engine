@@ -4,10 +4,13 @@
 #include "ModuleModelLoader.h"
 #include "ModuleRender.h"
 #include "Renderer/TextureLoader.h"
+#include "Scene/GameObject.h"
+#include "Scene/ComponentTexture.h"
 #include <SDL3/SDL.h>
 #include <imgui_impl_sdl3.h>
 #include <filesystem>
 #include <algorithm>
+#include <functional>
 
 ModuleInput::ModuleInput() = default;
 
@@ -84,11 +87,40 @@ UpdateStatus ModuleInput::PreUpdate() {
                 } else if (ext == ".png" || ext == ".dds" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp") {
                     LOG("[Drag & Drop] Detected texture file: '{}'", filePath);
                     auto tex = TextureLoader::LoadTexture(filePath);
-                    if (tex && App->render) {
-                        App->render->activeTexture = tex;
-                        App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
-                        App->render->textureEnabled = true;
-                        LOG("[Drag & Drop] Applied texture '{}' to active scene object!", p.filename().string());
+                    if (tex) {
+                        GameObject* target = App ? App->GetSelectedGameObject() : nullptr;
+                        if (target) {
+                            // Assign texture directly to selected GameObject's ComponentTexture
+                            auto* compTex = target->GetComponent<ComponentTexture>();
+                            if (!compTex) {
+                                compTex = target->AddComponent<ComponentTexture>();
+                            }
+                            compTex->SetTexture(tex);
+                            compTex->SetPath(filePath);
+                            compTex->useCheckerboard = false;
+
+                            // Also assign to any child GameObjects in hierarchy
+                            std::function<void(GameObject*)> applyRecursive = [&](GameObject* go) {
+                                for (const auto& ch : go->GetChildren()) {
+                                    if (auto* ct = ch->GetComponent<ComponentTexture>()) {
+                                        ct->SetTexture(tex);
+                                        ct->SetPath(filePath);
+                                        ct->useCheckerboard = false;
+                                    }
+                                    applyRecursive(ch.get());
+                                }
+                            };
+                            applyRecursive(target);
+                            LOG("[Drag & Drop] Applied texture '{}' to selected GameObject '{}'!", p.filename().string(), target->GetName());
+                        } else {
+                            LOG("[Drag & Drop] No GameObject selected. Set active fallback texture to '{}'", p.filename().string());
+                        }
+
+                        if (App && App->render) {
+                            App->render->activeTexture = tex;
+                            App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
+                            App->render->textureEnabled = true;
+                        }
                     }
                 } else {
                     LOG("[Drag & Drop Warning] Unsupported file type: '{}'", ext);

@@ -3,7 +3,8 @@
 #include <string>
 #include <vector>
 #include <mutex>
-#include <fmt/format.h>
+#include <format>
+#include <iostream>
 
 enum UpdateStatus {
     UPDATE_CONTINUE = 0,
@@ -21,8 +22,7 @@ public:
     void AddLog(const std::string& message) {
         std::lock_guard<std::mutex> lock(mutex_);
         logs_.push_back(message);
-        fmt::print("{}\n", message);
-        fflush(stdout);
+        std::cout << message << std::endl;
     }
 
     void Clear() {
@@ -42,4 +42,4 @@ private:
 };
 
 #define LOG(format_str, ...) \
-    Logger::Get().AddLog(fmt::format(format_str, ##__VA_ARGS__))
+    Logger::Get().AddLog(std::format(format_str, ##__VA_ARGS__))

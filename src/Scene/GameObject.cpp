@@ -1,10 +1,11 @@
 #include "GameObject.h"
 #include "ComponentTransform.h"
+#include "Core/Application.h"
 #include <algorithm>
 
 uint32_t GameObject::GenerateUniqueId() {
-    static std::atomic<uint32_t> nextId{1};
-    return nextId.fetch_add(1, std::memory_order_relaxed);
+    static uint32_t nextId = 1;
+    return nextId++;
 }
 
 GameObject::GameObject()
@@ -127,6 +128,29 @@ void GameObject::SetParent(GameObject* newParent) {
         return;
     }
 
+    // If newParent is null, fallback to the scene root (unless this is the scene root itself)
+    if (newParent == nullptr && App && App->GetRootGameObject() && this != App->GetRootGameObject()) {
+        newParent = App->GetRootGameObject();
+        if (newParent == parent) {
+            return;
+        }
+    }
+
+    // Capture current world transform before reparenting
+    ComponentTransform* transform = GetComponent<ComponentTransform>();
+    glm::mat4 currentWorldMatrix = transform ? transform->GetGlobalMatrix() : glm::mat4(1.0f);
+
+    // Calculate new local matrix relative to new parent to preserve world position/rotation/scale
+    glm::mat4 newParentWorldMatrix = glm::mat4(1.0f);
+    if (newParent != nullptr) {
+        ComponentTransform* parentTransform = newParent->GetComponent<ComponentTransform>();
+        if (parentTransform) {
+            newParentWorldMatrix = parentTransform->GetGlobalMatrix();
+        }
+    }
+
+    glm::mat4 newLocalMatrix = glm::inverse(newParentWorldMatrix) * currentWorldMatrix;
+
     if (parent != nullptr) {
         std::unique_ptr<GameObject> detached = parent->RemoveChild(this);
         if (detached) {
@@ -136,9 +160,14 @@ void GameObject::SetParent(GameObject* newParent) {
         }
     } else if (newParent != nullptr) {
         parent = newParent;
-        if (auto* t = GetComponent<ComponentTransform>()) {
-            t->MarkDirty();
+        if (transform) {
+            transform->MarkDirty();
         }
+    }
+
+    // Apply the new local matrix so the object keeps its world position, rotation, and scale!
+    if (transform) {
+        transform->SetLocalMatrix(newLocalMatrix);
     }
 }
 

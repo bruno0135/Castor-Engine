@@ -124,11 +124,8 @@ void ModuleRender::RenderScene() {
     framebuffer->Bind();
 
     // Configure OpenGL States
-    if (depthTest) {
-        glEnable(GL_DEPTH_TEST);
-    } else {
-        glDisable(GL_DEPTH_TEST);
-    }
+    // Depth testing enabled for 3D render pass
+    glEnable(GL_DEPTH_TEST);
 
     if (cullFace) {
         glEnable(GL_CULL_FACE);

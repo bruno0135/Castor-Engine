@@ -21,6 +21,7 @@
 #include <SDL3/SDL_misc.h>
 #include <filesystem>
 #include <algorithm>
+#include <format>
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -421,13 +422,27 @@ void ModuleEditor::RenderHierarchyPanel() {
     ImGui::BeginChild("HierarchyTreeRegion", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
 
     GameObject* toDelete = nullptr;
-    RenderHierarchyNode(root, searchFilter, toDelete);
+    GameObject* reparentChild = nullptr;
+    GameObject* reparentTarget = nullptr;
+    RenderHierarchyNode(root, searchFilter, toDelete, reparentChild, reparentTarget);
 
     if (toDelete && toDelete->GetParent()) {
         if (App->GetSelectedGameObject() == toDelete) {
             App->SetSelectedGameObject(nullptr);
         }
         toDelete->GetParent()->DeleteChild(toDelete);
+    }
+    if (reparentChild && reparentTarget) {
+        reparentChild->SetParent(reparentTarget);
+    }
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("HIERARCHY_GAMEOBJECT")) {
+            GameObject* droppedGO = *(GameObject**)payload->Data;
+            if (droppedGO && droppedGO != root) {
+                droppedGO->SetParent(root);
+            }
+        }
+        ImGui::EndDragDropTarget();
     }
 
     // Right-click on empty area in Hierarchy window
@@ -463,7 +478,7 @@ void ModuleEditor::RenderHierarchyPanel() {
     ImGui::End();
 }
 
-void ModuleEditor::RenderHierarchyNode(GameObject* go, const char* searchFilter, GameObject*& toDelete) {
+void ModuleEditor::RenderHierarchyNode(GameObject* go, const char* searchFilter, GameObject*& toDelete, GameObject*& reparentChild, GameObject*& reparentTarget) {
     if (!go) return;
 
     // Filter check helper (matches name or any descendant name)
@@ -584,7 +599,7 @@ void ModuleEditor::RenderHierarchyNode(GameObject* go, const char* searchFilter,
 
     if (nodeOpen && !go->GetChildren().empty()) {
         for (const auto& child : go->GetChildren()) {
-            RenderHierarchyNode(child.get(), searchFilter, toDelete);
+            RenderHierarchyNode(child.get(), searchFilter, toDelete, reparentChild, reparentTarget);
         }
         ImGui::TreePop();
     }
@@ -936,7 +951,7 @@ void ModuleEditor::RenderConfigurationPanel() {
                 ImGui::Separator();
 
                 if (App && App->render) {
-                    ImGui::Checkbox("GL_DEPTH_TEST", &App->render->depthTest);
+                    // GL_DEPTH_TEST is automatically enabled per render pass as needed
                     ImGui::Checkbox("GL_CULL_FACE", &App->render->cullFace);
                     if (App->render->cullFace) {
                         ImGui::Indent();
@@ -1236,13 +1251,13 @@ void ModuleEditor::RenderConfigurationPanel() {
         ImGui::Separator();
 
         if (App && App->render) {
-            ImGui::BulletText("Fabricante (Vendor): %s", App->render->glVendor.c_str());
-            ImGui::BulletText("Tarjeta Gráfica:     %s", App->render->glRenderer.c_str());
-            ImGui::BulletText("Versión OpenGL:      %s", App->render->glVersion.c_str());
-            ImGui::BulletText("Versión GLSL:        %s", App->render->glslVersion.c_str());
+            ImGui::BulletText("Fabricante (Vendor): %s", App->render->GetGLVendor().c_str());
+            ImGui::BulletText("Tarjeta Gráfica:     %s", App->render->GetGLRenderer().c_str());
+            ImGui::BulletText("Versión OpenGL:      %s", App->render->GetGLVersion().c_str());
+            ImGui::BulletText("Versión GLSL:        %s", App->render->GetGLSLVersion().c_str());
 
             // VRAM Detection (if NVIDIA)
-            if (App->render->glVendor.find("NVIDIA") != std::string::npos) {
+            if (App->render->GetGLVendor().find("NVIDIA") != std::string::npos) {
                 GLint totalVRAM_KB = 0;
                 GLint availVRAM_KB = 0;
                 glGetIntegerv(0x9048, &totalVRAM_KB); // GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX
@@ -1260,9 +1275,9 @@ void ModuleEditor::RenderConfigurationPanel() {
         ImGui::Separator();
 
         int sdlVer = SDL_GetVersion();
-        std::string sdlVerStr = fmt::format("{}.{}.{}", sdlVer / 1000000, (sdlVer / 1000) % 1000, sdlVer % 1000);
+        std::string sdlVerStr = std::format("{}.{}.{}", sdlVer / 1000000, (sdlVer / 1000) % 1000, sdlVer % 1000);
         ImGui::BulletText("SDL3:       %s", sdlVerStr.c_str());
-        ImGui::BulletText("OpenGL:     GLAD Loader (Core 4.6)", App->render ? App->render->glVersion.c_str() : "4.6");
+        ImGui::BulletText("OpenGL:     GLAD Loader (Core 4.6)", App->render ? App->render->GetGLVersion().c_str() : "4.6");
         ImGui::BulletText("DevIL:      %s", (App->modelLoader ? App->modelLoader->GetDevILVersion().c_str() : "N/A"));
         ImGui::BulletText("Assimp:     %s", (App->modelLoader ? App->modelLoader->GetAssimpVersion().c_str() : "N/A"));
         ImGui::BulletText("Dear ImGui: %s (Docking)", IMGUI_VERSION);
@@ -1378,14 +1393,14 @@ void ModuleEditor::RenderAboutModal() {
         ImGui::Spacing();
 
         int sdlVer = SDL_GetVersion();
-        std::string sdlVerStr = fmt::format("{}.{}.{}", sdlVer / 1000000, (sdlVer / 1000) % 1000, sdlVer % 1000);
+        std::string sdlVerStr = std::format("{}.{}.{}", sdlVer / 1000000, (sdlVer / 1000) % 1000, sdlVer % 1000);
         RenderHyperlink("SDL3", "https://wiki.libsdl.org/SDL3", sdlVerStr.c_str());
-        RenderHyperlink("OpenGL / GLAD", "https://glad.dav1d.de/", App->render ? App->render->glVersion.c_str() : "Core 4.6");
+        RenderHyperlink("OpenGL / GLAD", "https://glad.dav1d.de/", App->render ? App->render->GetGLVersion().c_str() : "Core 4.6");
         RenderHyperlink("Dear ImGui", "https://github.com/ocornut/imgui", IMGUI_VERSION);
         RenderHyperlink("Assimp", "https://www.assimp.org/", App->modelLoader ? App->modelLoader->GetAssimpVersion().c_str() : "5.4");
         RenderHyperlink("DevIL", "https://openil.sourceforge.net/", App->modelLoader ? App->modelLoader->GetDevILVersion().c_str() : "1.8.0");
         RenderHyperlink("GLM", "https://github.com/g-truc/glm", "0.9.9.x");
-        RenderHyperlink("fmt", "https://fmt.dev/", "10.x");
+        // fmt library removed in favor of C++20 std::format
 
         ImGui::Spacing();
         ImGui::Separator();

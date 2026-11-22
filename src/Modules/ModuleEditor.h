@@ -3,6 +3,8 @@
 #include "Core/Module.h"
 #include <imgui.h>
 #include <cstddef>
+#include <memory>
+#include <string>
 
 class GameObject;
 
@@ -28,7 +30,7 @@ private:
 
     GameObject* CreatePrimitiveObject(const std::string& name, std::shared_ptr<class Mesh> mesh, GameObject* parent = nullptr);
 
-    void RenderHierarchyNode(GameObject* go, const char* searchFilter, GameObject*& toDelete);
+    void RenderHierarchyNode(GameObject* go, const char* searchFilter, GameObject*& toDelete, GameObject*& reparentChild, GameObject*& reparentTarget);
 
     // Performance tracking history
     static constexpr size_t PERFORMANCE_HISTORY_SIZE = 120;

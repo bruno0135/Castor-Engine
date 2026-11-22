@@ -4,7 +4,6 @@
 #include <vector>
 #include <memory>
 #include <type_traits>
-#include <atomic>
 #include "Component.h"
 
 class ComponentTransform;

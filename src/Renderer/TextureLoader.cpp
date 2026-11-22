@@ -30,7 +30,7 @@ bool TextureLoader::Init() {
     ilOriginFunc(IL_ORIGIN_LOWER_LEFT);
 
     ILint ver = ilGetInteger(IL_VERSION_NUM);
-    devilVersion = fmt::format("{}.{}.{}", ver / 100, (ver % 100) / 10, ver % 10);
+    devilVersion = std::format("{}.{}.{}", ver / 100, (ver % 100) / 10, ver % 10);
     LOG("[DevIL] Developer's Image Library initialized (Version: {})", devilVersion);
     LOG("[DevIL] Origin orientation set to IL_ORIGIN_LOWER_LEFT (OpenGL standard)");
 

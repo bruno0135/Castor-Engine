@@ -4,7 +4,6 @@
   "dependencies": [
     "assimp",
     "devil",
-    "fmt",
     "sdl3",
     {
       "name": "glad",
