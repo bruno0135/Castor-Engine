@@ -12,6 +12,7 @@
 #include "Scene/ComponentTransform.h"
 #include "Scene/ComponentMesh.h"
 #include "Scene/ComponentTexture.h"
+#include "Scene/CameraComponent.h"
 #include <functional>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_opengl3.h>
@@ -282,6 +283,18 @@ void ModuleEditor::RenderDockspace() {
                     App->SetSelectedGameObject(newChild);
                 }
             }
+            if (ImGui::MenuItem("Camera")) {
+                GameObject* root = App ? App->GetRootGameObject() : nullptr;
+                if (root) {
+                    GameObject* parent = App->GetSelectedGameObject() ? App->GetSelectedGameObject() : root;
+                    GameObject* camGO = parent->CreateChild("Camera");
+                    camGO->AddComponent<CameraComponent>();
+                    if (auto* t = camGO->GetTransform()) {
+                        t->SetPosition(0.0f, 2.0f, 5.0f);
+                    }
+                    App->SetSelectedGameObject(camGO);
+                }
+            }
             if (ImGui::BeginMenu("3D Object")) {
                 if (ImGui::MenuItem("Cube")) {
                     CreatePrimitiveObject("Cube", PrimitiveLibrary::CreateCubeIndexed(1.0f));
@@ -450,6 +463,14 @@ void ModuleEditor::RenderHierarchyPanel() {
         if (ImGui::MenuItem("Create Empty GameObject")) {
             GameObject* newGO = root->CreateChild("GameObject");
             App->SetSelectedGameObject(newGO);
+        }
+        if (ImGui::MenuItem("Create Camera")) {
+            GameObject* camGO = root->CreateChild("Camera");
+            camGO->AddComponent<CameraComponent>();
+            if (auto* t = camGO->GetTransform()) {
+                t->SetPosition(0.0f, 2.0f, 5.0f);
+            }
+            App->SetSelectedGameObject(camGO);
         }
         if (ImGui::BeginMenu("3D Object")) {
             if (ImGui::MenuItem("Cube")) {
@@ -831,6 +852,94 @@ void ModuleEditor::RenderInspectorPanel() {
         }
     }
 
+    // ================= 3. CAMERA COMPONENT =================
+    CameraComponent* camComp = selected->GetComponent<CameraComponent>();
+    if (camComp) {
+        if (ImGui::CollapsingHeader("Camera (Frustum Matematico)", ImGuiTreeNodeFlags_DefaultOpen)) {
+            // Frustum Parameters
+            float fov = camComp->GetFOV();
+            if (ImGui::SliderFloat("Field of View (FOV)", &fov, 1.0f, 179.0f, "%.1f deg")) {
+                camComp->SetFOV(fov);
+            }
+
+            float nearP = camComp->GetNearPlane();
+            float farP = camComp->GetFarPlane();
+            if (ImGui::DragFloat("Near Plane", &nearP, 0.05f, 0.001f, farP - 0.01f, "%.3f")) {
+                camComp->SetNearPlane(nearP);
+            }
+            if (ImGui::DragFloat("Far Plane", &farP, 1.0f, nearP + 0.1f, 10000.0f, "%.1f")) {
+                camComp->SetFarPlane(farP);
+            }
+
+            bool matchAspect = camComp->IsMatchingViewportAspectRatio();
+            if (ImGui::Checkbox("Match Viewport Aspect Ratio", &matchAspect)) {
+                camComp->SetMatchViewportAspectRatio(matchAspect);
+                if (matchAspect && App->camera) {
+                    camComp->SetAspectRatio(App->camera->GetAspectRatio());
+                }
+            }
+
+            if (!matchAspect) {
+                float aspect = camComp->GetAspectRatio();
+                if (ImGui::DragFloat("Aspect Ratio", &aspect, 0.01f, 0.1f, 10.0f, "%.3f")) {
+                    camComp->SetAspectRatio(aspect);
+                }
+            }
+
+            // Projection type combo
+            const char* projModes[] = { "Perspective", "Orthographic" };
+            int currentMode = camComp->IsOrthographic() ? 1 : 0;
+            if (ImGui::Combo("Projection", &currentMode, projModes, IM_ARRAYSIZE(projModes))) {
+                camComp->SetOrthographic(currentMode == 1);
+            }
+
+            if (camComp->IsOrthographic()) {
+                float oSize = camComp->GetOrthoSize();
+                if (ImGui::DragFloat("Ortho Size", &oSize, 0.1f, 0.1f, 100.0f, "%.1f")) {
+                    camComp->SetOrthoSize(oSize);
+                }
+            }
+
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Visualizacion de Frustum (Gizmo):");
+            ImGui::Checkbox("Mostrar Frustum en Escena", &camComp->showFrustum);
+            if (camComp->showFrustum) {
+                ImGui::ColorEdit4("Color de Frustum", &camComp->frustumColor.r);
+            }
+
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Propiedades Matematicas:");
+            ImGui::BulletText("Horizontal FOV: %.2f deg", camComp->GetHorizontalFOV());
+            ImGui::BulletText("Aspect Ratio:   %.3f", camComp->GetAspectRatio());
+            ImGui::BulletText("Near Plane:     %.2f x %.2f", camComp->GetNearPlaneWidth(), camComp->GetNearPlaneHeight());
+            ImGui::BulletText("Far Plane:      %.2f x %.2f", camComp->GetFarPlaneWidth(), camComp->GetFarPlaneHeight());
+
+            // Convenience Tools
+            ImGui::Spacing();
+            if (ImGui::Button("Alinear con Camara del Editor")) {
+                if (App && App->camera && selected->GetTransform()) {
+                    selected->GetTransform()->SetPosition(App->camera->position);
+                    glm::vec3 fwd = glm::normalize(App->camera->target - App->camera->position);
+                    float pitch = glm::degrees(std::asin(std::clamp(fwd.y, -1.0f, 1.0f)));
+                    float yaw = glm::degrees(std::atan2(fwd.x, -fwd.z));
+                    selected->GetTransform()->SetRotation(pitch, yaw, 0.0f);
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Copiar a Camara del Editor")) {
+                if (App && App->camera && selected->GetTransform()) {
+                    glm::vec3 pos = selected->GetTransform()->GetGlobalPosition();
+                    glm::vec3 fwd = selected->GetTransform()->GetForward();
+                    App->camera->position = pos;
+                    App->camera->target = pos + fwd * App->camera->distance;
+                    App->camera->fov = camComp->GetFOV();
+                    App->camera->nearPlane = camComp->GetNearPlane();
+                    App->camera->farPlane = camComp->GetFarPlane();
+                }
+            }
+        }
+    }
+
     // ================= ADD COMPONENT BUTTON =================
     ImGui::Spacing();
     ImGui::Separator();
@@ -843,6 +952,9 @@ void ModuleEditor::RenderInspectorPanel() {
         }
         if (!selected->GetComponent<ComponentTexture>() && ImGui::MenuItem("Texture Component")) {
             selected->AddComponent<ComponentTexture>();
+        }
+        if (!selected->GetComponent<CameraComponent>() && ImGui::MenuItem("Camera Component")) {
+            selected->AddComponent<CameraComponent>();
         }
         ImGui::EndPopup();
     }
