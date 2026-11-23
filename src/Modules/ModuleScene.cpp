@@ -1,6 +1,8 @@
 #include "ModuleScene.h"
 #include "Scene/GameObject.h"
+#include "Scene/CameraComponent.h"
 #include "Core/Globals.h"
+#include <functional>
 
 ModuleScene::ModuleScene() = default;
 
@@ -94,4 +96,21 @@ void ModuleScene::ProcessDeferredActions() {
         DestroyGameObject(go);
     }
     pendingDestroys.clear();
+}
+
+std::vector<CameraComponent*> ModuleScene::GetAllCameras() const {
+    std::vector<CameraComponent*> cameras;
+    std::function<void(GameObject*)> collectCameras = [&](GameObject* go) {
+        if (!go) return;
+        if (auto* cam = go->GetComponent<CameraComponent>()) {
+            cameras.push_back(cam);
+        }
+        for (const auto& child : go->GetChildren()) {
+            collectCameras(child.get());
+        }
+    };
+    if (rootGameObject) {
+        collectCameras(rootGameObject.get());
+    }
+    return cameras;
 }

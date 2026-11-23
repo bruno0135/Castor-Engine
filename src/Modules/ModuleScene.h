@@ -25,6 +25,9 @@ public:
     GameObject* CreateGameObject(const std::string& name = "GameObject", GameObject* parent = nullptr);
     bool DestroyGameObject(GameObject* go);
 
+    // Camera queries
+    std::vector<class CameraComponent*> GetAllCameras() const;
+
     // Queue deferred operations to prevent modifying hierarchy during traversal
     void QueueReparent(GameObject* child, GameObject* newParent);
     void QueueDestroy(GameObject* go);

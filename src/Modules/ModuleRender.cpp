@@ -74,6 +74,11 @@ bool ModuleRender::Init() {
         LOG("Warning: Failed to create Scene Framebuffer!");
     }
 
+    previewFramebuffer = std::make_unique<Framebuffer>();
+    if (!previewFramebuffer->Create(320, 180)) {
+        LOG("Warning: Failed to create Camera Preview Framebuffer!");
+    }
+
     // Load Default Shader
     defaultShader = std::make_unique<Shader>();
     if (!defaultShader->LoadFromSource(Shader::GetDefaultVertexShader(), Shader::GetDefaultFragmentShader())) {
@@ -122,6 +127,13 @@ UpdateStatus ModuleRender::PreUpdate() {
 void ModuleRender::RenderScene() {
     if (!framebuffer) return;
 
+    // Validate active camera
+    if (activeCamera) {
+        if (!activeCamera->IsActive() || !activeCamera->GetOwner() || !activeCamera->GetOwner()->IsActiveInHierarchy()) {
+            activeCamera = nullptr;
+        }
+    }
+
     framebuffer->Bind();
 
     // Configure OpenGL States
@@ -138,8 +150,22 @@ void ModuleRender::RenderScene() {
     glClearColor(clearColor.r, clearColor.g, clearColor.b, clearColor.a);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    glm::mat4 view = App->camera ? App->camera->GetViewMatrix() : glm::mat4(1.0f);
-    glm::mat4 projection = App->camera ? App->camera->GetProjectionMatrix() : glm::mat4(1.0f);
+    glm::mat4 view = glm::mat4(1.0f);
+    glm::mat4 projection = glm::mat4(1.0f);
+
+    if (activeCamera) {
+        if (activeCamera->IsMatchingViewportAspectRatio()) {
+            activeCamera->SetAspectRatio(static_cast<float>(framebuffer->GetWidth()) / static_cast<float>(framebuffer->GetHeight()));
+        }
+        view = activeCamera->GetViewMatrix();
+        projection = activeCamera->GetProjectionMatrix();
+    } else {
+        view = App->camera ? App->camera->GetViewMatrix() : glm::mat4(1.0f);
+        projection = App->camera ? App->camera->GetProjectionMatrix() : glm::mat4(1.0f);
+    }
+
+    currentViewMatrix = view;
+    currentProjectionMatrix = projection;
 
     defaultShader->Use();
     defaultShader->SetMat4("view", view);
@@ -215,6 +241,8 @@ bool ModuleRender::CleanUp() {
     isCleanedUp = true;
 
     LOG("Cleaning up Render Module");
+    activeCamera = nullptr;
+    previewFramebuffer.reset();
     activeTexture.reset();
     gridMesh.reset();
     defaultShader.reset();
@@ -279,9 +307,7 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
 
         // Dibuja normales si algún flag está activo 
         if (meshComp->showVertexNormals || meshComp->showFaceNormals) {
-            glm::mat4 view = App->camera ? App->camera->GetViewMatrix() : glm::mat4(1.0f);
-            glm::mat4 proj = App->camera ? App->camera->GetProjectionMatrix() : glm::mat4(1.0f);
-            meshComp->DrawNormals(worldMat, view, proj);
+            meshComp->DrawNormals(worldMat, currentViewMatrix, currentProjectionMatrix);
             // Re-activar el shader por defecto tras dibujar normales (usan su propio shader)
             defaultShader->Use();
         }
@@ -291,19 +317,123 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
         }
     }
 
-    // Dibuja frustum si el GameObject contiene CameraComponent activo
+    // Dibuja frustum si el GameObject contiene CameraComponent activo (excepto si estamos renderizando desde esta misma cámara)
     auto* camComp = go->GetComponent<CameraComponent>();
-    if (camComp && camComp->IsActive() && camComp->showFrustum) {
+    if (camComp && camComp->IsActive() && camComp->showFrustum && camComp != activeCamera) {
         if (camComp->IsMatchingViewportAspectRatio() && App->camera) {
             camComp->SetAspectRatio(App->camera->GetAspectRatio());
         }
-        glm::mat4 view = App->camera ? App->camera->GetViewMatrix() : glm::mat4(1.0f);
-        glm::mat4 proj = App->camera ? App->camera->GetProjectionMatrix() : glm::mat4(1.0f);
-        camComp->DrawFrustum(view, proj);
+        camComp->DrawFrustum(currentViewMatrix, currentProjectionMatrix);
         defaultShader->Use();
     }
 
     for (const auto& child : go->GetChildren()) {
         RenderSceneGraph(child.get(), baseTransform);
+    }
+}
+
+// ─── Camera Preview Rendering ─────────────────────────────────
+GLuint ModuleRender::GetCameraPreviewTexture() const {
+    return previewFramebuffer ? previewFramebuffer->GetTextureID() : 0;
+}
+
+int ModuleRender::GetPreviewWidth() const {
+    return previewFramebuffer ? previewFramebuffer->GetWidth() : 320;
+}
+
+int ModuleRender::GetPreviewHeight() const {
+    return previewFramebuffer ? previewFramebuffer->GetHeight() : 180;
+}
+
+void ModuleRender::RenderCameraPreview(CameraComponent* cam) {
+    if (!cam || !previewFramebuffer) return;
+
+    previewFramebuffer->Bind();
+    glViewport(0, 0, previewFramebuffer->GetWidth(), previewFramebuffer->GetHeight());
+
+    glEnable(GL_DEPTH_TEST);
+    if (cullFace) {
+        glEnable(GL_CULL_FACE);
+        glCullFace(cullBack ? GL_BACK : GL_FRONT);
+    } else {
+        glDisable(GL_CULL_FACE);
+    }
+
+    glClearColor(clearColor.r, clearColor.g, clearColor.b, clearColor.a);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    // Save previous state
+    glm::mat4 prevView = currentViewMatrix;
+    glm::mat4 prevProj = currentProjectionMatrix;
+    CameraComponent* prevActiveCam = activeCamera;
+
+    activeCamera = cam;
+
+    float oldAspect = cam->GetAspectRatio();
+    if (cam->IsMatchingViewportAspectRatio()) {
+        cam->SetAspectRatio(static_cast<float>(previewFramebuffer->GetWidth()) / static_cast<float>(previewFramebuffer->GetHeight()));
+    }
+
+    currentViewMatrix = cam->GetViewMatrix();
+    currentProjectionMatrix = cam->GetProjectionMatrix();
+
+    defaultShader->Use();
+    defaultShader->SetMat4("view", currentViewMatrix);
+    defaultShader->SetMat4("projection", currentProjectionMatrix);
+    defaultShader->SetBool("useVertexColor", true);
+
+    defaultShader->SetBool("useTexture", false);
+    if (showGrid && gridMesh) {
+        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+        defaultShader->SetMat4("model_matrix", glm::mat4(1.0f));
+        gridMesh->DrawLines();
+    }
+
+    glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
+
+    // Bind texture if enabled
+    std::shared_ptr<Texture> texToBind = nullptr;
+    if (textureEnabled) {
+        if (textureMode == TextureMode::Checkerboard) {
+            texToBind = TextureLoader::GetCheckerboardTexture();
+        } else if (textureMode == TextureMode::DiffuseTexture && activeTexture && activeTexture->IsValid()) {
+            texToBind = activeTexture;
+        }
+    }
+    if (texToBind && texToBind->IsValid()) {
+        texToBind->Bind(0);
+        defaultShader->SetInt("diffuseTexture", 0);
+        defaultShader->SetBool("useTexture", true);
+    }
+
+    glm::mat4 model = glm::mat4(1.0f);
+    model = glm::translate(model, modelPosition);
+    model = glm::rotate(model, glm::radians(modelRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
+    model = glm::rotate(model, glm::radians(modelRotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
+    model = glm::rotate(model, glm::radians(modelRotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
+    model = glm::scale(model, modelScale);
+
+    if (App->GetRootGameObject()) {
+        RenderSceneGraph(App->GetRootGameObject(), model);
+    }
+
+    defaultShader->Unuse();
+    if (texToBind) {
+        texToBind->Unbind();
+    }
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+
+    if (cam->IsMatchingViewportAspectRatio()) {
+        cam->SetAspectRatio(oldAspect);
+    }
+
+    currentViewMatrix = prevView;
+    currentProjectionMatrix = prevProj;
+    activeCamera = prevActiveCam;
+
+    previewFramebuffer->Unbind();
+
+    if (framebuffer) {
+        glViewport(0, 0, framebuffer->GetWidth(), framebuffer->GetHeight());
     }
 }

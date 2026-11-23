@@ -194,6 +194,11 @@ UpdateStatus ModuleCamera::Update() {
 
     if (!App || !App->input) return UPDATE_CONTINUE;
 
+    // If viewing through an active scene CameraComponent in the viewport, don't update free editor camera
+    if (App->render && !App->render->IsUsingEditorCamera()) {
+        return UPDATE_CONTINUE;
+    }
+
     bool rightMouseDown  = App->input->IsMouseButtonDown(3);
     bool leftMouseDown   = App->input->IsMouseButtonDown(1);
     bool middleMouseDown = App->input->IsMouseButtonDown(2);

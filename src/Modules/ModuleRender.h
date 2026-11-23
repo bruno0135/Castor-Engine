@@ -53,6 +53,18 @@ public:
     const std::string& GetGLVersion() const { return glVersion; }
     const std::string& GetGLSLVersion() const { return glslVersion; }
 
+    // Camera management (Editor Free Camera vs GameObject CameraComponent)
+    class CameraComponent* GetActiveCamera() const { return activeCamera; }
+    void SetActiveCamera(class CameraComponent* cam) { activeCamera = cam; }
+    bool IsUsingEditorCamera() const { return activeCamera == nullptr; }
+    void SetUseEditorCamera() { activeCamera = nullptr; }
+
+    // Live Camera Preview
+    void RenderCameraPreview(class CameraComponent* cam);
+    GLuint GetCameraPreviewTexture() const;
+    int GetPreviewWidth() const;
+    int GetPreviewHeight() const;
+
     // Texture configuration
     enum class TextureMode {
         DiffuseTexture = 0,
@@ -78,6 +90,11 @@ public:
 private:
     void InitPrimitives();
     void RenderScene();
+
+    class CameraComponent* activeCamera = nullptr;
+    std::unique_ptr<Framebuffer> previewFramebuffer;
+    glm::mat4 currentViewMatrix{1.0f};
+    glm::mat4 currentProjectionMatrix{1.0f};
 
     SDL_GLContext glContext = nullptr;
     std::unique_ptr<Framebuffer> framebuffer;

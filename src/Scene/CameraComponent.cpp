@@ -2,6 +2,8 @@
 #include "Scene/GameObject.h"
 #include "Scene/ComponentTransform.h"
 #include "Renderer/Shader.h"
+#include "Core/Application.h"
+#include "Modules/ModuleRender.h"
 #include "Core/Globals.h"
 #include <cmath>
 #include <algorithm>
@@ -44,6 +46,10 @@ CameraComponent::CameraComponent(GameObject* owner)
 }
 
 CameraComponent::~CameraComponent() {
+    if (App && App->render && App->render->GetActiveCamera() == this) {
+        App->render->SetUseEditorCamera();
+    }
+
     CleanGLBuffers();
 
     if (--shaderRefCount <= 0) {
@@ -58,8 +64,10 @@ bool CameraComponent::Init() {
 }
 
 void CameraComponent::Update() {
-    // If owner transform was modified, mark frustum dirty
-    frustumDirty = true;
+    glm::mat4 currentVP = GetViewProjectionMatrix();
+    if (currentVP != cachedVP) {
+        frustumDirty = true;
+    }
 }
 
 bool CameraComponent::CleanUp() {
@@ -228,14 +236,16 @@ void CameraComponent::UpdateFrustum() const {
 }
 
 const std::array<FrustumPlane, 6>& CameraComponent::GetPlanes() const {
-    if (frustumDirty) {
+    glm::mat4 currentVP = GetViewProjectionMatrix();
+    if (frustumDirty || currentVP != cachedVP) {
         UpdateFrustum();
     }
     return planes;
 }
 
 const std::array<glm::vec3, 8>& CameraComponent::GetCorners() const {
-    if (frustumDirty) {
+    glm::mat4 currentVP = GetViewProjectionMatrix();
+    if (frustumDirty || currentVP != cachedVP) {
         UpdateFrustum();
     }
     return corners;

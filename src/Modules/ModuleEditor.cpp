@@ -5,6 +5,7 @@
 #include "ModuleCamera.h"
 #include "ModuleInput.h"
 #include "ModuleModelLoader.h"
+#include "ModuleScene.h"
 #include "Renderer/Texture.h"
 #include "Renderer/TextureLoader.h"
 #include "Renderer/PrimitiveLibrary.h"
@@ -314,7 +315,26 @@ void ModuleEditor::RenderDockspace() {
         }
 
         if (ImGui::BeginMenu("Camera")) {
-            if (ImGui::MenuItem("Reset Camera")) {
+            bool isFree = (App->render && App->render->IsUsingEditorCamera());
+            if (ImGui::MenuItem("Free Camera (Editor)", nullptr, isFree)) {
+                if (App->render) App->render->SetUseEditorCamera();
+            }
+
+            auto sceneCameras = App->scene ? App->scene->GetAllCameras() : std::vector<CameraComponent*>();
+            if (!sceneCameras.empty()) {
+                ImGui::Separator();
+                ImGui::TextDisabled("Scene Cameras:");
+                for (auto* cam : sceneCameras) {
+                    bool isActiveCam = (App->render && App->render->GetActiveCamera() == cam);
+                    std::string label = cam->GetOwner() ? cam->GetOwner()->GetName() : "Camera";
+                    if (ImGui::MenuItem(label.c_str(), nullptr, isActiveCam)) {
+                        if (App->render) App->render->SetActiveCamera(cam);
+                    }
+                }
+            }
+
+            ImGui::Separator();
+            if (ImGui::MenuItem("Reset Free Camera")) {
                 if (App->camera) App->camera->Reset();
             }
             if (ImGui::MenuItem("Focus on Selected [F]")) {
@@ -363,8 +383,14 @@ void ModuleEditor::RenderViewportPanel() {
 
         if (fbo->GetWidth() != targetW || fbo->GetHeight() != targetH) {
             fbo->Resize(targetW, targetH);
+            float aspect = static_cast<float>(targetW) / static_cast<float>(targetH);
             if (App->camera) {
-                App->camera->SetAspectRatio(static_cast<float>(targetW) / static_cast<float>(targetH));
+                App->camera->SetAspectRatio(aspect);
+            }
+            if (App->render && App->render->GetActiveCamera()) {
+                if (App->render->GetActiveCamera()->IsMatchingViewportAspectRatio()) {
+                    App->render->GetActiveCamera()->SetAspectRatio(aspect);
+                }
             }
         }
 
@@ -383,6 +409,43 @@ void ModuleEditor::RenderViewportPanel() {
                 App->camera->FocusOnSelected(true);
             }
         }
+
+        // Overlay: Active Camera status and quick switch button
+        CameraComponent* activeCam = App->render ? App->render->GetActiveCamera() : nullptr;
+        ImVec2 overlayPos = ImGui::GetWindowPos();
+        overlayPos.x += 12.0f;
+        overlayPos.y += 32.0f;
+        ImGui::SetNextWindowPos(overlayPos);
+        ImGui::SetNextWindowBgAlpha(0.65f);
+        ImGuiWindowFlags overlayFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                        ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove;
+        if (ImGui::Begin("##ViewportCameraOverlay", nullptr, overlayFlags)) {
+            if (activeCam) {
+                std::string camName = activeCam->GetOwner() ? activeCam->GetOwner()->GetName() : "Camera";
+                ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "[Camara: %s]", camName.c_str());
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Volver a Camara Libre")) {
+                    App->render->SetUseEditorCamera();
+                }
+            } else {
+                ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "[Camara: Libre (Editor)]");
+                auto sceneCameras = App->scene ? App->scene->GetAllCameras() : std::vector<CameraComponent*>();
+                if (!sceneCameras.empty()) {
+                    ImGui::SameLine();
+                    if (ImGui::BeginCombo("##QuickCamSwitch", "Cambiar...", ImGuiComboFlags_NoArrowButton)) {
+                        for (auto* cam : sceneCameras) {
+                            std::string label = cam->GetOwner() ? cam->GetOwner()->GetName() : "Camera";
+                            if (ImGui::Selectable(label.c_str(), false)) {
+                                App->render->SetActiveCamera(cam);
+                            }
+                        }
+                        ImGui::EndCombo();
+                    }
+                }
+            }
+        }
+        ImGui::End();
     }
 
     ImGui::End();
@@ -855,24 +918,77 @@ void ModuleEditor::RenderInspectorPanel() {
     // ================= 3. CAMERA COMPONENT =================
     CameraComponent* camComp = selected->GetComponent<CameraComponent>();
     if (camComp) {
-        if (ImGui::CollapsingHeader("Camera (Frustum Matematico)", ImGuiTreeNodeFlags_DefaultOpen)) {
-            // Frustum Parameters
-            float fov = camComp->GetFOV();
-            if (ImGui::SliderFloat("Field of View (FOV)", &fov, 1.0f, 179.0f, "%.1f deg")) {
-                camComp->SetFOV(fov);
+        bool openCameraHeader = true;
+        if (ImGui::CollapsingHeader("Camera (Frustum Matematico)", &openCameraHeader, ImGuiTreeNodeFlags_DefaultOpen)) {
+            bool isActiveCam = (App->render && App->render->GetActiveCamera() == camComp);
+
+            // 1. Active Camera Selection
+            if (isActiveCam) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.2f, 1.0f, 0.4f, 1.0f));
+                ImGui::Text("(*) Camara Activa del Viewport");
+                ImGui::PopStyleColor();
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Volver a Camara Libre (Editor)")) {
+                    App->render->SetUseEditorCamera();
+                }
+            } else {
+                if (ImGui::Button("Asignar como Camara Activa (Renderizar Escena)")) {
+                    App->render->SetActiveCamera(camComp);
+                }
+            }
+
+            // 2. Live Camera Preview
+            if (App->render) {
+                App->render->RenderCameraPreview(camComp);
+                GLuint previewTex = App->render->GetCameraPreviewTexture();
+                if (previewTex != 0) {
+                    ImGui::Spacing();
+                    ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Previsualizacion en Tiempo Real:");
+                    float previewW = 280.0f;
+                    float previewH = 280.0f * (static_cast<float>(App->render->GetPreviewHeight()) / static_cast<float>(App->render->GetPreviewWidth()));
+                    ImGui::Image((ImTextureID)(intptr_t)previewTex, ImVec2(previewW, previewH), ImVec2(0, 1), ImVec2(1, 0),
+                                 ImVec4(1, 1, 1, 1), isActiveCam ? ImVec4(0.2f, 1.0f, 0.4f, 1.0f) : ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
+                }
+            }
+
+            ImGui::Spacing();
+            ImGui::Separator();
+
+            // 3. Projection type combo
+            const char* projModes[] = { "Perspective", "Orthographic" };
+            int currentMode = camComp->IsOrthographic() ? 1 : 0;
+            if (ImGui::Combo("Proyeccion", &currentMode, projModes, IM_ARRAYSIZE(projModes))) {
+                camComp->SetOrthographic(currentMode == 1);
+            }
+
+            // 4. Frustum Parameters (FOV, Planes, Aspect Ratio)
+            if (!camComp->IsOrthographic()) {
+                float vfov = camComp->GetFOV();
+                if (ImGui::SliderFloat("FOV Vertical", &vfov, 1.0f, 179.0f, "%.1f deg")) {
+                    camComp->SetFOV(vfov);
+                }
+                float hfov = camComp->GetHorizontalFOV();
+                if (ImGui::SliderFloat("FOV Horizontal", &hfov, 1.0f, 179.0f, "%.1f deg")) {
+                    camComp->SetHorizontalFOV(hfov);
+                }
+            } else {
+                float oSize = camComp->GetOrthoSize();
+                if (ImGui::DragFloat("Tamano Ortografico", &oSize, 0.1f, 0.1f, 100.0f, "%.1f")) {
+                    camComp->SetOrthoSize(oSize);
+                }
             }
 
             float nearP = camComp->GetNearPlane();
             float farP = camComp->GetFarPlane();
-            if (ImGui::DragFloat("Near Plane", &nearP, 0.05f, 0.001f, farP - 0.01f, "%.3f")) {
+            if (ImGui::DragFloat("Plano Cercano (Near)", &nearP, 0.05f, 0.001f, farP - 0.01f, "%.3f")) {
                 camComp->SetNearPlane(nearP);
             }
-            if (ImGui::DragFloat("Far Plane", &farP, 1.0f, nearP + 0.1f, 10000.0f, "%.1f")) {
+            if (ImGui::DragFloat("Plano Lejano (Far)", &farP, 1.0f, nearP + 0.1f, 10000.0f, "%.1f")) {
                 camComp->SetFarPlane(farP);
             }
 
             bool matchAspect = camComp->IsMatchingViewportAspectRatio();
-            if (ImGui::Checkbox("Match Viewport Aspect Ratio", &matchAspect)) {
+            if (ImGui::Checkbox("Vincular Aspect Ratio al Viewport", &matchAspect)) {
                 camComp->SetMatchViewportAspectRatio(matchAspect);
                 if (matchAspect && App->camera) {
                     camComp->SetAspectRatio(App->camera->GetAspectRatio());
@@ -884,22 +1000,17 @@ void ModuleEditor::RenderInspectorPanel() {
                 if (ImGui::DragFloat("Aspect Ratio", &aspect, 0.01f, 0.1f, 10.0f, "%.3f")) {
                     camComp->SetAspectRatio(aspect);
                 }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("16:9")) camComp->SetAspectRatio(16.0f / 9.0f);
+                ImGui::SameLine();
+                if (ImGui::SmallButton("4:3"))  camComp->SetAspectRatio(4.0f / 3.0f);
+                ImGui::SameLine();
+                if (ImGui::SmallButton("1:1"))  camComp->SetAspectRatio(1.0f);
+                ImGui::SameLine();
+                if (ImGui::SmallButton("21:9")) camComp->SetAspectRatio(21.0f / 9.0f);
             }
 
-            // Projection type combo
-            const char* projModes[] = { "Perspective", "Orthographic" };
-            int currentMode = camComp->IsOrthographic() ? 1 : 0;
-            if (ImGui::Combo("Projection", &currentMode, projModes, IM_ARRAYSIZE(projModes))) {
-                camComp->SetOrthographic(currentMode == 1);
-            }
-
-            if (camComp->IsOrthographic()) {
-                float oSize = camComp->GetOrthoSize();
-                if (ImGui::DragFloat("Ortho Size", &oSize, 0.1f, 0.1f, 100.0f, "%.1f")) {
-                    camComp->SetOrthoSize(oSize);
-                }
-            }
-
+            // 5. Frustum Gizmo Visualization
             ImGui::Spacing();
             ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Visualizacion de Frustum (Gizmo):");
             ImGui::Checkbox("Mostrar Frustum en Escena", &camComp->showFrustum);
@@ -907,15 +1018,55 @@ void ModuleEditor::RenderInspectorPanel() {
                 ImGui::ColorEdit4("Color de Frustum", &camComp->frustumColor.r);
             }
 
+            // 6. Frustum Mathematical Properties
             ImGui::Spacing();
-            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Propiedades Matematicas:");
-            ImGui::BulletText("Horizontal FOV: %.2f deg", camComp->GetHorizontalFOV());
+            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Propiedades Matematicas del Frustum:");
+            ImGui::BulletText("FOV Horizontal: %.2f deg", camComp->GetHorizontalFOV());
+            ImGui::BulletText("FOV Vertical:   %.2f deg", camComp->GetFOV());
             ImGui::BulletText("Aspect Ratio:   %.3f", camComp->GetAspectRatio());
-            ImGui::BulletText("Near Plane:     %.2f x %.2f", camComp->GetNearPlaneWidth(), camComp->GetNearPlaneHeight());
-            ImGui::BulletText("Far Plane:      %.2f x %.2f", camComp->GetFarPlaneWidth(), camComp->GetFarPlaneHeight());
+            ImGui::BulletText("Near Plane:     %.2f x %.2f (Distancia: %.3f)", camComp->GetNearPlaneWidth(), camComp->GetNearPlaneHeight(), camComp->GetNearPlane());
+            ImGui::BulletText("Far Plane:      %.2f x %.2f (Distancia: %.1f)", camComp->GetFarPlaneWidth(), camComp->GetFarPlaneHeight(), camComp->GetFarPlane());
 
-            // Convenience Tools
+            // 6 clipping planes (Gribb-Hartmann)
+            if (ImGui::TreeNode("Ecuaciones de los 6 Planos (Gribb-Hartmann)")) {
+                const auto& planes = camComp->GetPlanes();
+                const char* planeNames[6] = { "Near", "Far", "Left", "Right", "Top", "Bottom" };
+                for (int i = 0; i < 6; ++i) {
+                    ImGui::Text("%-6s: N(%.3f, %.3f, %.3f) D: %.3f", planeNames[i],
+                                planes[i].normal.x, planes[i].normal.y, planes[i].normal.z, planes[i].distance);
+                }
+                ImGui::TreePop();
+            }
+
+            // 7. Interactive Frustum Containment Testing Tool
+            if (ImGui::TreeNode("Test Matematico de Contencion (Culling)")) {
+                static glm::vec3 testPt{0.0f, 0.0f, 0.0f};
+                ImGui::DragFloat3("Punto 3D", &testPt.x, 0.1f);
+                bool ptInside = camComp->ContainsPoint(testPt);
+                ImGui::SameLine();
+                if (ptInside) {
+                    ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "[DENTRO]");
+                } else {
+                    ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "[FUERA]");
+                }
+
+                static glm::vec3 sphereCenter{0.0f, 0.0f, 0.0f};
+                static float sphereRadius = 1.0f;
+                ImGui::DragFloat3("Centro Esfera", &sphereCenter.x, 0.1f);
+                ImGui::DragFloat("Radio Esfera", &sphereRadius, 0.05f, 0.01f, 50.0f);
+                bool sphereInside = camComp->ContainsSphere(sphereCenter, sphereRadius);
+                ImGui::SameLine();
+                if (sphereInside) {
+                    ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "[DENTRO]");
+                } else {
+                    ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "[FUERA]");
+                }
+                ImGui::TreePop();
+            }
+
+            // 8. Convenience Alignment Tools
             ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Herramientas de Alineacion:");
             if (ImGui::Button("Alinear con Camara del Editor")) {
                 if (App && App->camera && selected->GetTransform()) {
                     selected->GetTransform()->SetPosition(App->camera->position);
@@ -937,6 +1088,18 @@ void ModuleEditor::RenderInspectorPanel() {
                     App->camera->farPlane = camComp->GetFarPlane();
                 }
             }
+
+            ImGui::Spacing();
+            if (ImGui::Button("Eliminar CameraComponent")) {
+                openCameraHeader = false;
+            }
+        }
+
+        if (!openCameraHeader) {
+            if (App && App->render && App->render->GetActiveCamera() == camComp) {
+                App->render->SetUseEditorCamera();
+            }
+            selected->RemoveComponent<CameraComponent>();
         }
     }
 
