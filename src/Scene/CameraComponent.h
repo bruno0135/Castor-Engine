@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Scene/Component.h"
+#include "Renderer/AABB.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glad/glad.h>
@@ -108,6 +109,7 @@ public:
     bool ContainsPoint(const glm::vec3& point) const;
     bool ContainsSphere(const glm::vec3& center, float radius) const;
     bool ContainsAABB(const glm::vec3& min, const glm::vec3& max) const;
+    bool ContainsAABB(const AABB& aabb) const;
 
     // --- Frustum Gizmo / Debug Rendering ---
     bool showFrustum = true;

@@ -5,6 +5,7 @@
 #include <memory>
 #include <type_traits>
 #include "Component.h"
+#include "Renderer/AABB.h"
 
 class ComponentTransform;
 
@@ -38,6 +39,10 @@ public:
 
     // --- Transform convenience ---
     ComponentTransform* GetTransform() const;
+
+    // --- Bounding Volumes (AABB) ---
+    AABB GetLocalAABB() const;
+    AABB GetGlobalAABB() const;
 
     // --- Hierarchy (Parent / Children) ---
     GameObject* GetParent() const { return parent; }

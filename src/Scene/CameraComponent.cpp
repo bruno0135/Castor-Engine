@@ -288,6 +288,11 @@ bool CameraComponent::ContainsAABB(const glm::vec3& min, const glm::vec3& max) c
     return true;
 }
 
+bool CameraComponent::ContainsAABB(const AABB& aabb) const {
+    if (!aabb.IsValid()) return false;
+    return ContainsAABB(aabb.minPoint, aabb.maxPoint);
+}
+
 // ─── OpenGL Frustum Wireframe Rendering ───────────────────────────────────────
 void CameraComponent::InitGLBuffers() {
     glGenVertexArrays(1, &vao);

@@ -2,6 +2,7 @@
 
 #include <glad/glad.h>
 #include <glm/glm.hpp>
+#include "AABB.h"
 #include <vector>
 #include <string>
 
@@ -49,10 +50,14 @@ public:
     const std::string& GetName() const { return name; }
     void SetName(const std::string& n) { name = n; }
 
+    const AABB& GetAABB() const { return localAABB; }
+    const AABB& GetLocalAABB() const { return localAABB; }
+
 private:
     void CleanUp();
 
     std::string name;
+    AABB localAABB;
     std::vector<Vertex> verticesData;
     std::vector<unsigned int> indicesData;
 

@@ -28,6 +28,7 @@ void Mesh::CleanUp() {
     indexCount = 0;
     verticesData.clear();
     indicesData.clear();
+    localAABB.Reset();
 }
 
 void Mesh::Setup(const std::vector<Vertex>& vertices, const std::vector<unsigned int>& indices) {
@@ -40,6 +41,12 @@ void Mesh::Setup(const std::vector<Vertex>& vertices, const std::vector<unsigned
     indicesData = std::move(copyIndices);
     vertexCount = verticesData.size();
     indexCount = indicesData.size();
+
+    // Calculate local AABB from vertices
+    localAABB.Reset();
+    for (const auto& v : verticesData) {
+        localAABB.Enclose(v.position);
+    }
 
     if (vertexCount == 0) return;
 

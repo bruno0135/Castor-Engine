@@ -128,42 +128,21 @@ void ModuleCamera::FocusOnSelected(bool smooth) {
         baseMat = glm::scale(baseMat, App->render->modelScale);
     }
 
-    glm::vec3 minBounds(1e9f);
-    glm::vec3 maxBounds(-1e9f);
-    bool hasGeometry = false;
-
-    std::function<void(GameObject*)> calcBounds = [&](GameObject* go) {
-        if (!go) return;
-        glm::mat4 goWorldMat = baseMat * go->GetTransform()->GetGlobalMatrix();
-
-        if (auto* mc = go->GetComponent<ComponentMesh>()) {
-            if (mc->GetMesh()) {
-                const auto& verts = mc->GetMesh()->GetVertices();
-                for (const auto& v : verts) {
-                    glm::vec3 worldV = glm::vec3(goWorldMat * glm::vec4(v.position, 1.0f));
-                    minBounds = glm::min(minBounds, worldV);
-                    maxBounds = glm::max(maxBounds, worldV);
-                    hasGeometry = true;
-                }
-            }
+    AABB totalBounds;
+    GameObject* targetGO = selected ? selected : (App ? App->GetRootGameObject() : nullptr);
+    if (targetGO) {
+        totalBounds = targetGO->GetGlobalAABB();
+        if (totalBounds.IsValid() && baseMat != glm::mat4(1.0f)) {
+            totalBounds = totalBounds.GetTransformed(baseMat);
         }
-        for (const auto& child : go->GetChildren()) {
-            calcBounds(child.get());
-        }
-    };
-
-    if (selected) {
-        calcBounds(selected);
-    } else if (App && App->GetRootGameObject()) {
-        calcBounds(App->GetRootGameObject());
     }
 
     glm::vec3 focusCenter(0.0f, 1.0f, 0.0f);
     float focusDist = 5.0f;
 
-    if (hasGeometry && minBounds.x < maxBounds.x) {
-        focusCenter = (minBounds + maxBounds) * 0.5f;
-        glm::vec3 size = maxBounds - minBounds;
+    if (totalBounds.IsValid()) {
+        focusCenter = totalBounds.GetCenter();
+        glm::vec3 size = totalBounds.GetSize();
         float radius = glm::length(size) * 0.5f;
         if (radius < 0.2f) radius = 1.0f;
 

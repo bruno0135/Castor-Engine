@@ -1,4 +1,6 @@
 #include "ComponentMesh.h"
+#include "Scene/GameObject.h"
+#include "Scene/ComponentTransform.h"
 #include "Core/Globals.h"
 #include <glm/glm.hpp>
 #include <cstddef>
@@ -61,6 +63,8 @@ void ComponentMesh::ResetBuffers() {
     numVertices = 0;
     numIndices = 0;
     numFaces = 0;
+    localAABB.Reset();
+    globalAABB.Reset();
 }
 
 void ComponentMesh::SetMesh(std::shared_ptr<Mesh> newMesh) {
@@ -75,6 +79,7 @@ void ComponentMesh::SetMesh(std::shared_ptr<Mesh> newMesh) {
         numIndices = static_cast<unsigned int>(mesh->GetIndexCount());
         numFaces = static_cast<unsigned int>(mesh->GetFaceCount());
         meshName = mesh->GetName().empty() ? "Mesh" : mesh->GetName();
+        localAABB = mesh->GetAABB();
         ownsBuffers = false;
 
         LOG("[ComponentMesh] Mesh assigned: '{}' ({} verts, {} faces, VAO: {}, VBO: {}, EBO: {})",
@@ -85,6 +90,8 @@ void ComponentMesh::SetMesh(std::shared_ptr<Mesh> newMesh) {
             normalVisualizer = std::make_unique<NormalVisualizer>();
             normalVisualizer->Build(*mesh);
         }
+    } else {
+        localAABB.Reset();
     }
 }
 
@@ -107,6 +114,11 @@ void ComponentMesh::LoadBuffers(const std::vector<Vertex>& vertices, const std::
     numVertices = static_cast<unsigned int>(vertices.size());
     numIndices = static_cast<unsigned int>(indices.size());
     numFaces = numIndices > 0 ? (numIndices / 3) : (numVertices / 3);
+
+    localAABB.Reset();
+    for (const auto& v : vertices) {
+        localAABB.Enclose(v.position);
+    }
 
     if (numVertices == 0) return;
 
@@ -203,5 +215,42 @@ void ComponentMesh::DrawNormals(const glm::mat4& model,
         normalVisualizer->DrawFaceNormals(
             model, view, projection, normalLineLength,
             glm::vec4(0.0f, 1.0f, 1.0f, 1.0f)); // cyan
+    }
+}
+
+// --- Bounding Volumes (AABB / OBB) ---
+const AABB& ComponentMesh::GetGlobalAABB() const {
+    if (GetOwner() && GetOwner()->GetTransform()) {
+        const glm::mat4& worldMat = GetOwner()->GetTransform()->GetGlobalMatrix();
+        globalAABB = localAABB.GetTransformed(worldMat);
+    } else {
+        globalAABB = localAABB;
+    }
+    return globalAABB;
+}
+
+std::array<glm::vec3, 8> ComponentMesh::GetOBBCorners() const {
+    std::array<glm::vec3, 8> transformedCorners{};
+    if (!localAABB.IsValid()) return transformedCorners;
+
+    glm::mat4 worldMat(1.0f);
+    if (GetOwner() && GetOwner()->GetTransform()) {
+        worldMat = GetOwner()->GetTransform()->GetGlobalMatrix();
+    }
+    auto localCorners = localAABB.GetCorners();
+    for (size_t i = 0; i < 8; ++i) {
+        transformedCorners[i] = glm::vec3(worldMat * glm::vec4(localCorners[i], 1.0f));
+    }
+    return transformedCorners;
+}
+
+void ComponentMesh::DrawAABB(const glm::mat4& view, const glm::mat4& projection) const {
+    if (!localAABB.IsValid()) return;
+
+    if (showAABB) {
+        GetGlobalAABB().Draw(view, projection, aabbColor);
+    }
+    if (showOBB) {
+        AABB::DrawWireframe(GetOBBCorners(), view, projection, obbColor);
     }
 }

@@ -41,6 +41,8 @@ public:
     bool cullBack = true; // true = GL_BACK, false = GL_FRONT
     bool wireframe = false;
     bool showGrid = true;
+    bool showAllAABBs = false; // Visualizar todos los AABB de la escena
+    bool showAllOBBs  = false; // Visualizar todos los OBB de la escena
     glm::vec4 clearColor{0.10f, 0.10f, 0.12f, 1.0f};
 
     // VSync configuration

@@ -1,5 +1,6 @@
 #include "GameObject.h"
 #include "ComponentTransform.h"
+#include "ComponentMesh.h"
 #include "Core/Application.h"
 #include <algorithm>
 
@@ -320,4 +321,26 @@ bool GameObject::RemoveComponent(Component* component) {
         return true;
     }
     return false;
+}
+
+AABB GameObject::GetLocalAABB() const {
+    if (auto* meshComp = GetComponent<ComponentMesh>()) {
+        return meshComp->GetLocalAABB();
+    }
+    return AABB();
+}
+
+AABB GameObject::GetGlobalAABB() const {
+    AABB totalAABB;
+    if (auto* meshComp = GetComponent<ComponentMesh>()) {
+        if (meshComp->IsActive()) {
+            totalAABB.Enclose(meshComp->GetGlobalAABB());
+        }
+    }
+    for (const auto& child : children) {
+        if (child && child->IsActive()) {
+            totalAABB.Enclose(child->GetGlobalAABB());
+        }
+    }
+    return totalAABB;
 }

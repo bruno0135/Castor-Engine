@@ -774,6 +774,38 @@ void ModuleEditor::RenderInspectorPanel() {
             ImGui::BulletText("Indices:   %zu", meshComp->GetIndexCount());
 
             ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Bounding Volumes (AABB):");
+            const AABB& localAABB = meshComp->GetLocalAABB();
+            const AABB& globalAABB = meshComp->GetGlobalAABB();
+
+            if (localAABB.IsValid()) {
+                if (ImGui::TreeNodeEx("Local AABB", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    ImGui::Text("Min: (%.2f, %.2f, %.2f)", localAABB.minPoint.x, localAABB.minPoint.y, localAABB.minPoint.z);
+                    ImGui::Text("Max: (%.2f, %.2f, %.2f)", localAABB.maxPoint.x, localAABB.maxPoint.y, localAABB.maxPoint.z);
+                    glm::vec3 lSize = localAABB.GetSize();
+                    glm::vec3 lCenter = localAABB.GetCenter();
+                    ImGui::Text("Size:   (%.2f, %.2f, %.2f)", lSize.x, lSize.y, lSize.z);
+                    ImGui::Text("Center: (%.2f, %.2f, %.2f)", lCenter.x, lCenter.y, lCenter.z);
+                    ImGui::TreePop();
+                }
+
+                if (ImGui::TreeNodeEx("Global AABB", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    ImGui::Text("Min: (%.2f, %.2f, %.2f)", globalAABB.minPoint.x, globalAABB.minPoint.y, globalAABB.minPoint.z);
+                    ImGui::Text("Max: (%.2f, %.2f, %.2f)", globalAABB.maxPoint.x, globalAABB.maxPoint.y, globalAABB.maxPoint.z);
+                    glm::vec3 gSize = globalAABB.GetSize();
+                    glm::vec3 gCenter = globalAABB.GetCenter();
+                    ImGui::Text("Size:   (%.2f, %.2f, %.2f)", gSize.x, gSize.y, gSize.z);
+                    ImGui::Text("Center: (%.2f, %.2f, %.2f)", gCenter.x, gCenter.y, gCenter.z);
+                    ImGui::TreePop();
+                }
+
+                ImGui::Checkbox("Mostrar AABB Global (Verde)", &meshComp->showAABB);
+                ImGui::Checkbox("Mostrar OBB Orientado (Azul)", &meshComp->showOBB);
+            } else {
+                ImGui::TextDisabled("AABB no disponible para esta malla.");
+            }
+
+            ImGui::Spacing();
             ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Visualizador de Normales:");
             ImGui::Checkbox("Normales de Vertice (Magenta)", &meshComp->showVertexNormals);
             ImGui::Checkbox("Normales de Cara (Cyan)", &meshComp->showFaceNormals);
@@ -803,6 +835,18 @@ void ModuleEditor::RenderInspectorPanel() {
                 ImGui::BulletText("Vertices totales: %zu", totalVerts);
                 ImGui::BulletText("Caras totales:    %zu", totalFaces);
                 ImGui::BulletText("Indices totales:  %zu", totalIndices);
+
+                AABB hierarchyAABB = selected->GetGlobalAABB();
+                if (hierarchyAABB.IsValid()) {
+                    ImGui::Spacing();
+                    ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Bounding Box Global de Jerarquia (AABB):");
+                    ImGui::Text("Min: (%.2f, %.2f, %.2f)", hierarchyAABB.minPoint.x, hierarchyAABB.minPoint.y, hierarchyAABB.minPoint.z);
+                    ImGui::Text("Max: (%.2f, %.2f, %.2f)", hierarchyAABB.maxPoint.x, hierarchyAABB.maxPoint.y, hierarchyAABB.maxPoint.z);
+                    glm::vec3 hSize = hierarchyAABB.GetSize();
+                    glm::vec3 hCenter = hierarchyAABB.GetCenter();
+                    ImGui::Text("Size:   (%.2f, %.2f, %.2f)", hSize.x, hSize.y, hSize.z);
+                    ImGui::Text("Center: (%.2f, %.2f, %.2f)", hCenter.x, hCenter.y, hCenter.z);
+                }
 
                 ImGui::Spacing();
                 ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Visualizador de Normales (Todas las Mallas Hijas):");
@@ -1243,6 +1287,8 @@ void ModuleEditor::RenderConfigurationPanel() {
                     ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Escena y Cuadrícula:");
                     ImGui::Separator();
                     ImGui::Checkbox("Mostrar Cuadrícula 3D (Grid Floor)", &App->render->showGrid);
+                    ImGui::Checkbox("Mostrar todos los AABB (Globales)", &App->render->showAllAABBs);
+                    ImGui::Checkbox("Mostrar todos los OBB (Orientados)", &App->render->showAllOBBs);
 
                     ImGui::DragFloat3("Posición Global", &App->render->modelPosition.x, 0.05f);
                     ImGui::DragFloat3("Rotación Global", &App->render->modelRotation.x, 1.0f, -360.0f, 360.0f);

@@ -3,8 +3,10 @@
 #include "Scene/Component.h"
 #include "Renderer/Mesh.h"
 #include "Renderer/NormalVisualizer.h"
+#include "Renderer/AABB.h"
 #include <glad/glad.h>
 #include <glm/glm.hpp>
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -64,11 +66,25 @@ public:
                      const glm::mat4& view,
                      const glm::mat4& projection) const;
 
+    // --- Bounding Volumes (AABB / OBB) ---
+    const AABB& GetLocalAABB() const { return localAABB; }
+    const AABB& GetGlobalAABB() const;
+    std::array<glm::vec3, 8> GetOBBCorners() const;
+
+    bool showAABB = false; // Bounding Box AABB alineada con los ejes del mundo
+    bool showOBB  = false; // Bounding Box OBB orientada según el GameObject
+    glm::vec4 aabbColor{0.2f, 1.0f, 0.2f, 1.0f}; // Verde para AABB
+    glm::vec4 obbColor{0.2f, 0.6f, 1.0f, 1.0f};  // Azul para OBB
+
+    void DrawAABB(const glm::mat4& view, const glm::mat4& projection) const;
+
 private:
     void ResetBuffers();
 
     std::shared_ptr<Mesh> mesh;
     std::string meshName{"Mesh"};
+    AABB localAABB;
+    mutable AABB globalAABB;
 
     // OpenGL buffer identifiers
     GLuint vao = 0;

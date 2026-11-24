@@ -6,6 +6,7 @@
 #include "Renderer/PrimitiveLibrary.h"
 #include "Renderer/Texture.h"
 #include "Renderer/TextureLoader.h"
+#include "Renderer/AABB.h"
 #include "Scene/ComponentMesh.h"
 #include "Scene/ComponentTexture.h"
 #include "Scene/ComponentTransform.h"
@@ -247,6 +248,7 @@ bool ModuleRender::CleanUp() {
     gridMesh.reset();
     defaultShader.reset();
     framebuffer.reset();
+    AABB::CleanUpGL();
 
     if (glContext) {
         SDL_GL_DestroyContext(glContext);
@@ -309,6 +311,34 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
         if (meshComp->showVertexNormals || meshComp->showFaceNormals) {
             meshComp->DrawNormals(worldMat, currentViewMatrix, currentProjectionMatrix);
             // Re-activar el shader por defecto tras dibujar normales (usan su propio shader)
+            defaultShader->Use();
+        }
+
+        // Dibuja Bounding Volumes (AABB / OBB)
+        bool shouldDrawAABB = showAllAABBs || meshComp->showAABB;
+        bool shouldDrawOBB  = showAllOBBs  || meshComp->showOBB;
+        if (shouldDrawAABB || shouldDrawOBB) {
+            if (baseTransform == glm::mat4(1.0f)) {
+                if (shouldDrawAABB) {
+                    meshComp->GetGlobalAABB().Draw(currentViewMatrix, currentProjectionMatrix, meshComp->aabbColor);
+                }
+                if (shouldDrawOBB) {
+                    AABB::DrawWireframe(meshComp->GetOBBCorners(), currentViewMatrix, currentProjectionMatrix, meshComp->obbColor);
+                }
+            } else {
+                if (shouldDrawAABB) {
+                    AABB globalBox = meshComp->GetLocalAABB().GetTransformed(worldMat);
+                    globalBox.Draw(currentViewMatrix, currentProjectionMatrix, meshComp->aabbColor);
+                }
+                if (shouldDrawOBB) {
+                    auto localCorners = meshComp->GetLocalAABB().GetCorners();
+                    std::array<glm::vec3, 8> obbCorners{};
+                    for (size_t i = 0; i < 8; ++i) {
+                        obbCorners[i] = glm::vec3(worldMat * glm::vec4(localCorners[i], 1.0f));
+                    }
+                    AABB::DrawWireframe(obbCorners, currentViewMatrix, currentProjectionMatrix, meshComp->obbColor);
+                }
+            }
             defaultShader->Use();
         }
 
