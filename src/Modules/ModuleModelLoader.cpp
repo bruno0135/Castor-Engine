@@ -1,6 +1,7 @@
 #include "ModuleModelLoader.h"
 #include "Core/Application.h"
 #include "Modules/ModuleRender.h"
+#include "Modules/ModuleScene.h"
 #include "Renderer/TextureLoader.h"
 #include "Scene/GameObject.h"
 #include "Scene/ComponentTransform.h"
@@ -151,6 +152,9 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
 
         if (!App->GetSelectedGameObject()) {
             App->SetSelectedGameObject(modelGO);
+        }
+        if (App->scene) {
+            App->scene->RebuildOctree();
         }
         LOG("[Scene] Instantiated GameObject hierarchy for '{}' ({} mesh GameObjects) under Scene root",
             model->name, model->meshes.size());

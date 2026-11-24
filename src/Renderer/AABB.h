@@ -31,6 +31,30 @@ struct AABB {
                minPoint.z <= maxPoint.z;
     }
 
+    // Check if a point is contained inside this AABB
+    bool Contains(const glm::vec3& point) const {
+        if (!IsValid()) return false;
+        return (point.x >= minPoint.x && point.x <= maxPoint.x &&
+                point.y >= minPoint.y && point.y <= maxPoint.y &&
+                point.z >= minPoint.z && point.z <= maxPoint.z);
+    }
+
+    // Check if another AABB is completely contained inside this AABB
+    bool Contains(const AABB& other) const {
+        if (!IsValid() || !other.IsValid()) return false;
+        return (other.minPoint.x >= minPoint.x && other.maxPoint.x <= maxPoint.x &&
+                other.minPoint.y >= minPoint.y && other.maxPoint.y <= maxPoint.y &&
+                other.minPoint.z >= minPoint.z && other.maxPoint.z <= maxPoint.z);
+    }
+
+    // Check if this AABB intersects with another AABB
+    bool Intersects(const AABB& other) const {
+        if (!IsValid() || !other.IsValid()) return false;
+        return (minPoint.x <= other.maxPoint.x && maxPoint.x >= other.minPoint.x &&
+                minPoint.y <= other.maxPoint.y && maxPoint.y >= other.minPoint.y &&
+                minPoint.z <= other.maxPoint.z && maxPoint.z >= other.minPoint.z);
+    }
+
     // Expand the box to enclose a 3D point
     void Enclose(const glm::vec3& point) {
         minPoint = glm::min(minPoint, point);

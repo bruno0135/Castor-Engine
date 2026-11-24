@@ -1,11 +1,13 @@
 #pragma once
 
 #include "Core/Module.h"
+#include <glm/glm.hpp>
 #include <memory>
 #include <string>
 #include <vector>
 
 class GameObject;
+class Octree;
 
 class ModuleScene : public Module {
 public:
@@ -28,14 +30,29 @@ public:
     // Camera queries
     std::vector<class CameraComponent*> GetAllCameras() const;
 
+    // --- Spatial Acceleration Structure (Octree) ---
+    Octree* GetOctree() const { return octree.get(); }
+    void RebuildOctree();
+    void InsertGameObject(GameObject* go);
+    void RemoveGameObject(GameObject* go);
+    void UpdateGameObject(GameObject* go);
+
+    bool useOctree = true;       // Usar Octree para aceleración espacial / Frustum culling
+    bool showOctree = false;     // Visualizar la estructura de nodos del Octree
+    glm::vec4 octreeColor{0.0f, 0.85f, 0.95f, 1.0f}; // Cyan para Octree
+
     // Queue deferred operations to prevent modifying hierarchy during traversal
     void QueueReparent(GameObject* child, GameObject* newParent);
     void QueueDestroy(GameObject* go);
     void ProcessDeferredActions();
 
 private:
+    void CollectGeometryGameObjects(GameObject* go, std::vector<GameObject*>& outList) const;
+
+private:
     std::unique_ptr<GameObject> rootGameObject;
     GameObject* selectedGameObject = nullptr;
+    std::unique_ptr<Octree> octree;
 
     struct ReparentRequest {
         GameObject* child = nullptr;

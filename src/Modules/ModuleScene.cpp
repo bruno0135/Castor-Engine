@@ -1,6 +1,8 @@
 #include "ModuleScene.h"
 #include "Scene/GameObject.h"
 #include "Scene/CameraComponent.h"
+#include "Scene/ComponentMesh.h"
+#include "Scene/Octree.h"
 #include "Core/Globals.h"
 #include <functional>
 
@@ -15,8 +17,9 @@ bool ModuleScene::Init() {
     rootGameObject = std::make_unique<GameObject>("Scene");
     rootGameObject->Init();
     selectedGameObject = nullptr;
+    octree = std::make_unique<Octree>();
     isCleanedUp = false;
-    LOG("ModuleScene initialized successfully.");
+    LOG("ModuleScene initialized successfully with Octree.");
     return true;
 }
 
@@ -50,6 +53,11 @@ bool ModuleScene::CleanUp() {
         rootGameObject->CleanUp();
         rootGameObject.reset();
     }
+
+    if (octree) {
+        octree->Clear();
+        octree.reset();
+    }
     return true;
 }
 
@@ -65,6 +73,8 @@ bool ModuleScene::DestroyGameObject(GameObject* go) {
     if (selectedGameObject == go) {
         selectedGameObject = nullptr;
     }
+
+    RemoveGameObject(go);
 
     if (go->GetParent()) {
         return go->GetParent()->DeleteChild(go);
@@ -113,4 +123,65 @@ std::vector<CameraComponent*> ModuleScene::GetAllCameras() const {
         collectCameras(rootGameObject.get());
     }
     return cameras;
+}
+
+// ─── Octree Spatial Acceleration ─────────────────────────────────────────────
+
+void ModuleScene::RebuildOctree() {
+    if (!octree) {
+        octree = std::make_unique<Octree>();
+    }
+    std::vector<GameObject*> meshObjects;
+    if (rootGameObject) {
+        CollectGeometryGameObjects(rootGameObject.get(), meshObjects);
+    }
+    octree->Build(meshObjects);
+    LOG("[Octree] Rebuilt with {} objects across {} nodes (Max depth reached: {})",
+        octree->GetObjectCount(), octree->GetNodeCount(), octree->GetMaxDepthReached());
+}
+
+void ModuleScene::CollectGeometryGameObjects(GameObject* go, std::vector<GameObject*>& outList) const {
+    if (!go) return;
+
+    if (go->GetComponent<ComponentMesh>()) {
+        outList.push_back(go);
+    }
+
+    for (const auto& child : go->GetChildren()) {
+        CollectGeometryGameObjects(child.get(), outList);
+    }
+}
+
+void ModuleScene::InsertGameObject(GameObject* go) {
+    if (!octree || !go) return;
+
+    if (go->GetComponent<ComponentMesh>()) {
+        octree->Insert(go);
+    }
+
+    for (const auto& child : go->GetChildren()) {
+        InsertGameObject(child.get());
+    }
+}
+
+void ModuleScene::RemoveGameObject(GameObject* go) {
+    if (!octree || !go) return;
+
+    octree->Remove(go);
+
+    for (const auto& child : go->GetChildren()) {
+        RemoveGameObject(child.get());
+    }
+}
+
+void ModuleScene::UpdateGameObject(GameObject* go) {
+    if (!octree || !go) return;
+
+    if (go->GetComponent<ComponentMesh>()) {
+        octree->Update(go);
+    }
+
+    for (const auto& child : go->GetChildren()) {
+        UpdateGameObject(child.get());
+    }
 }

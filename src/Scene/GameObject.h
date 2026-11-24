@@ -32,6 +32,9 @@ public:
     void SetActive(bool active);
     bool IsActiveInHierarchy() const;
 
+    bool IsStatic() const { return isStatic; }
+    void SetStatic(bool s) { isStatic = s; }
+
     // --- Lifecycle & Update ---
     bool Init();
     void Update();
@@ -136,6 +139,7 @@ private:
     uint32_t id = 0;
     std::string name;
     bool isActive = true;
+    bool isStatic = false;
 
     GameObject* parent = nullptr;
     std::vector<std::unique_ptr<GameObject>> children;

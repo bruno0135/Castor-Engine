@@ -14,6 +14,7 @@
 #include "Scene/ComponentMesh.h"
 #include "Scene/ComponentTexture.h"
 #include "Scene/CameraComponent.h"
+#include "Scene/Octree.h"
 #include <functional>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_opengl3.h>
@@ -734,6 +735,11 @@ void ModuleEditor::RenderInspectorPanel() {
     ImGui::TextDisabled("ID: %u | Parent: %s", selected->GetID(),
                         selected->GetParent() ? selected->GetParent()->GetName().c_str() : "(Scene Root)");
 
+    bool isStatic = selected->IsStatic();
+    if (ImGui::Checkbox("Static (Octree)", &isStatic)) {
+        selected->SetStatic(isStatic);
+    }
+
     ImGui::Separator();
 
     // ================= 1. TRANSFORM COMPONENT =================
@@ -743,21 +749,30 @@ void ModuleEditor::RenderInspectorPanel() {
             glm::vec3 pos = transform->GetPosition();
             glm::vec3 rot = transform->GetRotation();
             glm::vec3 scl = transform->GetScale();
+            bool changed = false;
 
             if (ImGui::DragFloat3("Position", &pos.x, 0.05f)) {
                 transform->SetPosition(pos);
+                changed = true;
             }
 
             if (ImGui::DragFloat3("Rotation", &rot.x, 0.5f)) {
                 transform->SetRotation(rot);
+                changed = true;
             }
 
             if (ImGui::DragFloat3("Scale", &scl.x, 0.05f, 0.001f, 100.0f)) {
                 transform->SetScale(scl);
+                changed = true;
             }
 
             if (ImGui::Button("Reset Transform")) {
                 transform->Reset();
+                changed = true;
+            }
+
+            if (changed && App && App->scene) {
+                App->scene->UpdateGameObject(selected);
             }
         }
     }
@@ -1156,6 +1171,9 @@ void ModuleEditor::RenderInspectorPanel() {
     if (ImGui::BeginPopup("AddComponentPopup")) {
         if (!selected->GetComponent<ComponentMesh>() && ImGui::MenuItem("Mesh Component")) {
             selected->AddComponent<ComponentMesh>();
+            if (App && App->scene) {
+                App->scene->InsertGameObject(selected);
+            }
         }
         if (!selected->GetComponent<ComponentTexture>() && ImGui::MenuItem("Texture Component")) {
             selected->AddComponent<ComponentTexture>();
@@ -1527,6 +1545,67 @@ void ModuleEditor::RenderConfigurationPanel() {
                 ImGui::EndTabItem();
             }
 
+            // ================= PESTAÑA 5: OCTREE =================
+            if (ImGui::BeginTabItem("Octree")) {
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Estructura de Aceleración Espacial (Octree):");
+                ImGui::Separator();
+
+                if (App && App->scene) {
+                    ImGui::Checkbox("Activar Aceleración Espacial Octree", &App->scene->useOctree);
+                    ImGui::Checkbox("Mostrar Octree Wireframe", &App->scene->showOctree);
+                    if (App->scene->showOctree) {
+                        ImGui::ColorEdit4("Color Wireframe", &App->scene->octreeColor.x);
+                    }
+
+                    Octree* octree = App->scene->GetOctree();
+                    if (octree) {
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Parámetros de Subdivisión:");
+                        ImGui::Separator();
+
+                        int maxObj = octree->GetMaxObjects();
+                        if (ImGui::SliderInt("Umbral Objetos / Nodo", &maxObj, 1, 16)) {
+                            octree->SetMaxObjects(maxObj);
+                        }
+
+                        int maxD = octree->GetMaxDepth();
+                        if (ImGui::SliderInt("Profundidad Máxima (Max Depth)", &maxD, 1, 10)) {
+                            octree->SetMaxDepth(maxD);
+                        }
+
+                        ImGui::Spacing();
+                        if (ImGui::Button("Reconstruir Octree (Rebuild)")) {
+                            App->scene->RebuildOctree();
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::Button("Limpiar Octree")) {
+                            octree->Clear();
+                        }
+
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Estadísticas del Octree:");
+                        ImGui::Separator();
+                        ImGui::BulletText("Nodos Totales:                %zu", octree->GetNodeCount());
+                        ImGui::BulletText("Objetos Almacenados:          %zu", octree->GetObjectCount());
+                        ImGui::BulletText("Profundidad Máxima Alcanzada: %d / %d", octree->GetMaxDepthReached(), octree->GetMaxDepth());
+
+                        const AABB& rootB = octree->GetBounds();
+                        if (rootB.IsValid()) {
+                            ImGui::Spacing();
+                            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Límites del Nodo Raíz (AABB):");
+                            ImGui::Text("  Min:    (%.2f, %.2f, %.2f)", rootB.minPoint.x, rootB.minPoint.y, rootB.minPoint.z);
+                            ImGui::Text("  Max:    (%.2f, %.2f, %.2f)", rootB.maxPoint.x, rootB.maxPoint.y, rootB.maxPoint.z);
+                            glm::vec3 rSize = rootB.GetSize();
+                            glm::vec3 rCenter = rootB.GetCenter();
+                            ImGui::Text("  Size:   (%.2f, %.2f, %.2f)", rSize.x, rSize.y, rSize.z);
+                            ImGui::Text("  Center: (%.2f, %.2f, %.2f)", rCenter.x, rCenter.y, rCenter.z);
+                        }
+                    }
+                }
+                ImGui::EndTabItem();
+            }
+
             ImGui::EndTabBar();
         }
     }
@@ -1656,6 +1735,9 @@ GameObject* ModuleEditor::CreatePrimitiveObject(const std::string& name, std::sh
         if (meshComp) {
             meshComp->SetMesh(mesh);
             meshComp->SetMeshName(name);
+        }
+        if (App && App->scene) {
+            App->scene->InsertGameObject(newGO);
         }
         App->SetSelectedGameObject(newGO);
         LOG("[Scene] Instantiated primitive '{}' (ID: {})", name, newGO->GetID());

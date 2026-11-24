@@ -3,6 +3,8 @@
 #include "ModuleWindow.h"
 #include "ModuleCamera.h"
 #include "ModuleModelLoader.h"
+#include "Modules/ModuleScene.h"
+#include "Scene/Octree.h"
 #include "Renderer/PrimitiveLibrary.h"
 #include "Renderer/Texture.h"
 #include "Renderer/TextureLoader.h"
@@ -212,6 +214,11 @@ void ModuleRender::RenderScene() {
     if (App->GetRootGameObject()) {
         glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
         RenderSceneGraph(App->GetRootGameObject(), model);
+    }
+
+    // 5. Render Octree debug wireframe if enabled
+    if (App->scene && App->scene->showOctree && App->scene->GetOctree()) {
+        App->scene->GetOctree()->Draw(currentViewMatrix, currentProjectionMatrix, App->scene->octreeColor);
     }
 
     defaultShader->Unuse();
@@ -445,6 +452,10 @@ void ModuleRender::RenderCameraPreview(CameraComponent* cam) {
 
     if (App->GetRootGameObject()) {
         RenderSceneGraph(App->GetRootGameObject(), model);
+    }
+
+    if (App->scene && App->scene->showOctree && App->scene->GetOctree()) {
+        App->scene->GetOctree()->Draw(currentViewMatrix, currentProjectionMatrix, App->scene->octreeColor);
     }
 
     defaultShader->Unuse();
