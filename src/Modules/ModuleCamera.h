@@ -17,6 +17,7 @@ public:
     glm::mat4 GetViewMatrix() const;
     glm::mat4 GetProjectionMatrix() const;
     Frustum GetFrustum() const { return Frustum(GetProjectionMatrix() * GetViewMatrix()); }
+    Ray CastRayFromScreen(float ndcX, float ndcY) const;
 
     void SetAspectRatio(float aspect) { aspectRatio = aspect; }
     float GetAspectRatio() const { return aspectRatio; }

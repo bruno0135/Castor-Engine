@@ -43,9 +43,10 @@ public:
     // --- Transform convenience ---
     ComponentTransform* GetTransform() const;
 
-    // --- Bounding Volumes (AABB) ---
+    // --- Bounding Volumes (AABB) & Ray Intersection ---
     AABB GetLocalAABB() const;
     AABB GetGlobalAABB() const;
+    bool IntersectRay(const struct Ray& worldRay, float& outHitDist, GameObject*& outHitGO, bool testTriangles = true) const;
 
     // --- Hierarchy (Parent / Children) ---
     GameObject* GetParent() const { return parent; }

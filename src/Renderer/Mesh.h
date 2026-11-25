@@ -53,6 +53,9 @@ public:
     const AABB& GetAABB() const { return localAABB; }
     const AABB& GetLocalAABB() const { return localAABB; }
 
+    // Ray-Triangle intersection test in mesh local coordinates
+    bool IntersectRayTriangles(const Ray& localRay, float& closestHitDist) const;
+
 private:
     void CleanUp();
 

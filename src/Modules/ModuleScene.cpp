@@ -185,3 +185,43 @@ void ModuleScene::UpdateGameObject(GameObject* go) {
         UpdateGameObject(child.get());
     }
 }
+
+GameObject* ModuleScene::CastRay(const Ray& ray, float& outHitDist, bool testTriangles) {
+    float closestDist = std::numeric_limits<float>::max();
+    GameObject* closestGO = nullptr;
+
+    std::vector<GameObject*> candidates;
+
+    // 1. Spatial acceleration query via Octree
+    if (useOctree && octree && !octree->IsEmpty()) {
+        octree->QueryRay(ray, candidates);
+    }
+
+    // Fallback if octree is disabled, empty, or returns no candidates
+    if (candidates.empty() && rootGameObject) {
+        CollectGeometryGameObjects(rootGameObject.get(), candidates);
+    }
+
+    // 2. Perform intersection testing on candidates: Ray-AABB first, then Ray-Triangle if enabled
+    for (GameObject* candidate : candidates) {
+        if (!candidate || !candidate->IsActiveInHierarchy()) continue;
+
+        auto* meshComp = candidate->GetComponent<ComponentMesh>();
+        if (!meshComp) continue;
+
+        float hitDist = 0.0f;
+        if (meshComp->IntersectRay(ray, hitDist, testTriangles)) {
+            if (hitDist > 0.0001f && hitDist < closestDist) {
+                closestDist = hitDist;
+                closestGO = candidate;
+            }
+        }
+    }
+
+    if (closestGO) {
+        outHitDist = closestDist;
+        return closestGO;
+    }
+
+    return nullptr;
+}

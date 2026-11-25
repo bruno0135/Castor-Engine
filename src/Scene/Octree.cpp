@@ -135,6 +135,30 @@ void OctreeNode::CollectIntersections(const AABB& queryBox, std::vector<GameObje
     }
 }
 
+void OctreeNode::CollectRay(const Ray& ray, std::vector<GameObject*>& outCandidates) const {
+    float tNear = 0.0f, tFar = 0.0f;
+    if (!bounds.Intersects(ray, tNear, tFar)) {
+        return;
+    }
+
+    for (GameObject* go : objects) {
+        if (go) {
+            float goNear = 0.0f, goFar = 0.0f;
+            if (go->GetGlobalAABB().Intersects(ray, goNear, goFar)) {
+                outCandidates.push_back(go);
+            }
+        }
+    }
+
+    if (!IsLeaf()) {
+        for (int i = 0; i < 8; ++i) {
+            if (children[i]) {
+                children[i]->CollectRay(ray, outCandidates);
+            }
+        }
+    }
+}
+
 void OctreeNode::CollectFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates) const {
     // Frustum vs AABB test (hierarchical spatial culling):
     FrustumAABBResult res = frustum.TestAABB(bounds);
@@ -355,6 +379,22 @@ std::vector<GameObject*> Octree::Query(const AABB& queryBox) const {
         root->CollectIntersections(queryBox, result);
     }
     return result;
+}
+
+std::vector<GameObject*> Octree::QueryRay(const Ray& ray) const {
+    std::vector<GameObject*> result;
+    QueryRay(ray, result);
+    return result;
+}
+
+void Octree::QueryRay(const Ray& ray, std::vector<GameObject*>& outCandidates) const {
+    outCandidates.clear();
+    if (!root) return;
+
+    root->CollectRay(ray, outCandidates);
+
+    std::sort(outCandidates.begin(), outCandidates.end());
+    outCandidates.erase(std::unique(outCandidates.begin(), outCandidates.end()), outCandidates.end());
 }
 
 std::vector<GameObject*> Octree::QueryFrustum(const Frustum& frustum) const {

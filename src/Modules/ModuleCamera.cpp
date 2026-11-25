@@ -305,3 +305,24 @@ glm::mat4 ModuleCamera::GetViewMatrix() const {
 glm::mat4 ModuleCamera::GetProjectionMatrix() const {
     return glm::perspective(glm::radians(fov), aspectRatio, nearPlane, farPlane);
 }
+
+Ray ModuleCamera::CastRayFromScreen(float ndcX, float ndcY) const {
+    glm::mat4 invVP = glm::inverse(GetProjectionMatrix() * GetViewMatrix());
+
+    glm::vec4 nearPointNDC(ndcX, ndcY, -1.0f, 1.0f);
+    glm::vec4 nearPointWorld = invVP * nearPointNDC;
+    if (std::abs(nearPointWorld.w) > 1e-7f) {
+        nearPointWorld /= nearPointWorld.w;
+    }
+
+    glm::vec4 farPointNDC(ndcX, ndcY, 1.0f, 1.0f);
+    glm::vec4 farPointWorld = invVP * farPointNDC;
+    if (std::abs(farPointWorld.w) > 1e-7f) {
+        farPointWorld /= farPointWorld.w;
+    }
+
+    glm::vec3 rayOrigin = glm::vec3(nearPointWorld);
+    glm::vec3 rayDir = glm::normalize(glm::vec3(farPointWorld - nearPointWorld));
+
+    return Ray(rayOrigin, rayDir);
+}

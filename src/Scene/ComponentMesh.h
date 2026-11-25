@@ -66,10 +66,11 @@ public:
                      const glm::mat4& view,
                      const glm::mat4& projection) const;
 
-    // --- Bounding Volumes (AABB / OBB) ---
+    // --- Bounding Volumes (AABB / OBB) & Ray Intersection ---
     const AABB& GetLocalAABB() const { return localAABB; }
     const AABB& GetGlobalAABB() const;
     std::array<glm::vec3, 8> GetOBBCorners() const;
+    bool IntersectRay(const Ray& worldRay, float& outHitDist, bool testTriangles = true) const;
 
     bool showAABB = false; // Bounding Box AABB alineada con los ejes del mundo
     bool showOBB  = false; // Bounding Box OBB orientada según el GameObject

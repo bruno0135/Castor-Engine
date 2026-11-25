@@ -37,8 +37,12 @@ public:
     void RemoveGameObject(GameObject* go);
     void UpdateGameObject(GameObject* go);
 
-    bool useOctree = true;       // Usar Octree para aceleración espacial / Frustum culling
+    // Raycasting & Mouse Picking (3D selection via Octree and Ray-AABB / Ray-Triangle)
+    GameObject* CastRay(const struct Ray& ray, float& outHitDist, bool testTriangles = true);
+
+    bool useOctree = true;       // Usar Octree para aceleración espacial / Frustum culling / Picking
     bool showOctree = false;     // Visualizar la estructura de nodos del Octree
+    bool testRayTriangles = true;// Ray-Triangle preciso (true) vs Ray-AABB rápido (false)
     glm::vec4 octreeColor{0.0f, 0.85f, 0.95f, 1.0f}; // Cyan para Octree
 
     // Queue deferred operations to prevent modifying hierarchy during traversal

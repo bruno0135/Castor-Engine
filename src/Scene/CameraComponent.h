@@ -60,6 +60,7 @@ public:
     glm::mat4 GetViewMatrix() const;
     glm::mat4 GetProjectionMatrix() const;
     glm::mat4 GetViewProjectionMatrix() const;
+    Ray CastRay(float ndcX, float ndcY) const;
 
     // --- Mathematical Frustum Queries & Culling ---
     void UpdateFrustum() const;

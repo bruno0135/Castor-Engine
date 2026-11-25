@@ -30,6 +30,7 @@ public:
 
     // Spatial queries
     void CollectIntersections(const AABB& queryBox, std::vector<GameObject*>& outCandidates) const;
+    void CollectRay(const Ray& ray, std::vector<GameObject*>& outCandidates) const;
     void CollectFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates) const;
     void CollectFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates) const;
     void CollectAllObjects(std::vector<GameObject*>& outObjects) const;
@@ -73,8 +74,10 @@ public:
     void Build(const std::vector<GameObject*>& gameObjects);
     void Rebuild();
 
-    // Spatial and Frustum Culling queries
+    // Spatial, Ray and Frustum Culling queries
     std::vector<GameObject*> Query(const AABB& queryBox) const;
+    std::vector<GameObject*> QueryRay(const Ray& ray) const;
+    void QueryRay(const Ray& ray, std::vector<GameObject*>& outCandidates) const;
     std::vector<GameObject*> QueryFrustum(const Frustum& frustum) const;
     void QueryFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates) const;
     std::vector<GameObject*> QueryFrustum(const CameraComponent* camera) const;

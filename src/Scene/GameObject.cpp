@@ -344,3 +344,42 @@ AABB GameObject::GetGlobalAABB() const {
     }
     return totalAABB;
 }
+
+bool GameObject::IntersectRay(const Ray& worldRay, float& outHitDist, GameObject*& outHitGO, bool testTriangles) const {
+    if (!IsActiveInHierarchy()) return false;
+
+    float closestDist = std::numeric_limits<float>::max();
+    GameObject* bestGO = nullptr;
+    bool anyHit = false;
+
+    if (auto* meshComp = GetComponent<ComponentMesh>()) {
+        float hitDist = 0.0f;
+        if (meshComp->IntersectRay(worldRay, hitDist, testTriangles)) {
+            if (hitDist > 0.0001f && hitDist < closestDist) {
+                closestDist = hitDist;
+                bestGO = const_cast<GameObject*>(this);
+                anyHit = true;
+            }
+        }
+    }
+
+    for (const auto& child : children) {
+        if (!child || !child->IsActive()) continue;
+        float childDist = 0.0f;
+        GameObject* childHitGO = nullptr;
+        if (child->IntersectRay(worldRay, childDist, childHitGO, testTriangles)) {
+            if (childDist > 0.0001f && childDist < closestDist) {
+                closestDist = childDist;
+                bestGO = childHitGO;
+                anyHit = true;
+            }
+        }
+    }
+
+    if (anyHit) {
+        outHitDist = closestDist;
+        outHitGO = bestGO;
+        return true;
+    }
+    return false;
+}

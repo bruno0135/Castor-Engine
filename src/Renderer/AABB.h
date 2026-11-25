@@ -4,8 +4,22 @@
 #include <array>
 #include <algorithm>
 #include <limits>
+#include <cmath>
 
 class Shader;
+
+struct Ray {
+    glm::vec3 origin{ 0.0f };
+    glm::vec3 direction{ 0.0f, 0.0f, -1.0f }; // Expected to be normalized
+
+    Ray() = default;
+    Ray(const glm::vec3& orig, const glm::vec3& dir)
+        : origin(orig), direction(glm::length(dir) > 0.00001f ? glm::normalize(dir) : glm::vec3(0.0f, 0.0f, -1.0f)) {}
+
+    glm::vec3 GetPoint(float t) const {
+        return origin + direction * t;
+    }
+};
 
 struct AABB {
     glm::vec3 minPoint{ 0.0f };
@@ -53,6 +67,50 @@ struct AABB {
         return (minPoint.x <= other.maxPoint.x && maxPoint.x >= other.minPoint.x &&
                 minPoint.y <= other.maxPoint.y && maxPoint.y >= other.minPoint.y &&
                 minPoint.z <= other.maxPoint.z && maxPoint.z >= other.minPoint.z);
+    }
+
+    // Ray-AABB intersection via Slab Method
+    bool Intersects(const Ray& ray, float& tNear, float& tFar) const {
+        if (!IsValid()) return false;
+
+        float t0 = 0.0f;
+        float t1 = std::numeric_limits<float>::max();
+
+        for (int i = 0; i < 3; ++i) {
+            float dir = ray.direction[i];
+            float orig = ray.origin[i];
+
+            if (std::abs(dir) < 1e-8f) {
+                // Ray is parallel to the slab. No hit if origin is outside the slab
+                if (orig < minPoint[i] || orig > maxPoint[i]) {
+                    return false;
+                }
+            } else {
+                float invDir = 1.0f / dir;
+                float tNearAxis = (minPoint[i] - orig) * invDir;
+                float tFarAxis = (maxPoint[i] - orig) * invDir;
+
+                if (tNearAxis > tFarAxis) std::swap(tNearAxis, tFarAxis);
+
+                t0 = tNearAxis > t0 ? tNearAxis : t0;
+                t1 = tFarAxis < t1 ? tFarAxis : t1;
+
+                if (t0 > t1) return false;
+            }
+        }
+
+        tNear = t0;
+        tFar = t1;
+        return true;
+    }
+
+    bool Intersects(const Ray& ray, float& hitDistance) const {
+        float tNear = 0.0f, tFar = 0.0f;
+        if (Intersects(ray, tNear, tFar)) {
+            hitDistance = tNear;
+            return true;
+        }
+        return false;
     }
 
     // Expand the box to enclose a 3D point
@@ -126,3 +184,30 @@ struct AABB {
     // Cleanup GPU resources used for debug drawing
     static void CleanUpGL();
 };
+
+// Möller–Trumbore Ray-Triangle intersection algorithm
+inline bool IntersectRayTriangle(const Ray& ray, const glm::vec3& v0, const glm::vec3& v1, const glm::vec3& v2, float& outDistance, glm::vec2& outUV) {
+    const float EPSILON = 1e-7f;
+    glm::vec3 edge1 = v1 - v0;
+    glm::vec3 edge2 = v2 - v0;
+    glm::vec3 pvec = glm::cross(ray.direction, edge2);
+    float det = glm::dot(edge1, pvec);
+
+    if (std::abs(det) < EPSILON) return false;
+    float invDet = 1.0f / det;
+
+    glm::vec3 tvec = ray.origin - v0;
+    float u = glm::dot(tvec, pvec) * invDet;
+    if (u < 0.0f || u > 1.0f) return false;
+
+    glm::vec3 qvec = glm::cross(tvec, edge1);
+    float v = glm::dot(ray.direction, qvec) * invDet;
+    if (v < 0.0f || u + v > 1.0f) return false;
+
+    float t = glm::dot(edge2, qvec) * invDet;
+    if (t < EPSILON) return false;
+
+    outDistance = t;
+    outUV = glm::vec2(u, v);
+    return true;
+}

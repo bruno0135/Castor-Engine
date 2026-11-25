@@ -405,6 +405,44 @@ void ModuleEditor::RenderViewportPanel() {
             App->camera->SetViewportHovered(hovered);
         }
 
+        // ─── 3D Mouse Picking via Screen Raycast & Octree / Ray-AABB / Ray-Triangle ───
+        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            bool cameraBusy = App->camera && (App->camera->IsInteracting() || App->camera->IsTransitioning());
+            if (!cameraBusy) {
+                ImVec2 mousePos = ImGui::GetMousePos();
+                ImVec2 imageMin = ImGui::GetItemRectMin();
+                ImVec2 imageSize = ImGui::GetItemRectSize();
+
+                if (imageSize.x > 0.0f && imageSize.y > 0.0f) {
+                    float u = (mousePos.x - imageMin.x) / imageSize.x;
+                    float v = (mousePos.y - imageMin.y) / imageSize.y;
+
+                    if (u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f) {
+                        float ndcX = u * 2.0f - 1.0f;
+                        float ndcY = 1.0f - v * 2.0f; // Invert Y for OpenGL NDC
+
+                        Ray worldRay;
+                        if (App->render && App->render->GetActiveCamera()) {
+                            worldRay = App->render->GetActiveCamera()->CastRay(ndcX, ndcY);
+                        } else if (App->camera) {
+                            worldRay = App->camera->CastRayFromScreen(ndcX, ndcY);
+                        }
+
+                        float hitDist = 0.0f;
+                        bool testTriangles = App->scene ? App->scene->testRayTriangles : true;
+                        GameObject* hitObj = App->scene ? App->scene->CastRay(worldRay, hitDist, testTriangles) : nullptr;
+                        if (hitObj) {
+                            App->SetSelectedGameObject(hitObj);
+                            LOG("[Picking] Raycast hit '%s' at distance %.2f m (%s)",
+                                hitObj->GetName().c_str(), hitDist, testTriangles ? "Ray-Triangle" : "Ray-AABB");
+                        } else {
+                            App->SetSelectedGameObject(nullptr);
+                        }
+                    }
+                }
+            }
+        }
+
         if ((hovered || ImGui::IsWindowFocused()) && ImGui::IsKeyPressed(ImGuiKey_F, false) && !ImGui::GetIO().WantTextInput) {
             if (App->camera) {
                 App->camera->FocusOnSelected(true);
@@ -1653,6 +1691,14 @@ void ModuleEditor::RenderConfigurationPanel() {
                             glm::vec3 rCenter = rootB.GetCenter();
                             ImGui::Text("  Size:   (%.2f, %.2f, %.2f)", rSize.x, rSize.y, rSize.z);
                             ImGui::Text("  Center: (%.2f, %.2f, %.2f)", rCenter.x, rCenter.y, rCenter.z);
+                        }
+
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Mouse Picking (Selección 3D):");
+                        ImGui::Separator();
+                        ImGui::Checkbox("Intersección Ray-Triángulo Precisa", &App->scene->testRayTriangles);
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetTooltip("Activado: prueba triángulo a triángulo (preciso).\nDesactivado: prueba contra el bounding box AABB (rápido).");
                         }
                     }
                 }

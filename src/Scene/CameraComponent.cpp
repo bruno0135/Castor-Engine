@@ -174,6 +174,27 @@ glm::mat4 CameraComponent::GetViewProjectionMatrix() const {
     return GetProjectionMatrix() * GetViewMatrix();
 }
 
+Ray CameraComponent::CastRay(float ndcX, float ndcY) const {
+    glm::mat4 invVP = glm::inverse(GetViewProjectionMatrix());
+
+    glm::vec4 nearPointNDC(ndcX, ndcY, -1.0f, 1.0f);
+    glm::vec4 nearPointWorld = invVP * nearPointNDC;
+    if (std::abs(nearPointWorld.w) > 1e-7f) {
+        nearPointWorld /= nearPointWorld.w;
+    }
+
+    glm::vec4 farPointNDC(ndcX, ndcY, 1.0f, 1.0f);
+    glm::vec4 farPointWorld = invVP * farPointNDC;
+    if (std::abs(farPointWorld.w) > 1e-7f) {
+        farPointWorld /= farPointWorld.w;
+    }
+
+    glm::vec3 rayOrigin = glm::vec3(nearPointWorld);
+    glm::vec3 rayDir = glm::normalize(glm::vec3(farPointWorld - nearPointWorld));
+
+    return Ray(rayOrigin, rayDir);
+}
+
 // ─── Mathematical Frustum Extraction ──────────────────────────────────────────
 void CameraComponent::UpdateFrustum() const {
     glm::mat4 vp = GetViewProjectionMatrix();

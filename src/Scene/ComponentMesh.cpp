@@ -254,3 +254,42 @@ void ComponentMesh::DrawAABB(const glm::mat4& view, const glm::mat4& projection)
         AABB::DrawWireframe(GetOBBCorners(), view, projection, obbColor);
     }
 }
+
+bool ComponentMesh::IntersectRay(const Ray& worldRay, float& outHitDist, bool testTriangles) const {
+    if (!IsActive() || !localAABB.IsValid()) return false;
+
+    // 1. Ray-AABB intersection test in world space
+    const AABB& worldAABB = GetGlobalAABB();
+    float boxNear = 0.0f, boxFar = 0.0f;
+    if (!worldAABB.Intersects(worldRay, boxNear, boxFar)) {
+        return false;
+    }
+
+    // If triangle testing is disabled or mesh object is missing, return AABB hit
+    if (!testTriangles || !mesh) {
+        outHitDist = boxNear;
+        return true;
+    }
+
+    // 2. Transform world ray into mesh local space for triangle testing
+    if (GetOwner() && GetOwner()->GetTransform()) {
+        const glm::mat4& worldMat = GetOwner()->GetTransform()->GetGlobalMatrix();
+        glm::mat4 invWorld = glm::inverse(worldMat);
+
+        glm::vec3 localOrigin = glm::vec3(invWorld * glm::vec4(worldRay.origin, 1.0f));
+        glm::vec3 localDir = glm::normalize(glm::vec3(invWorld * glm::vec4(worldRay.direction, 0.0f)));
+        Ray localRay(localOrigin, localDir);
+
+        float localHitDist = 0.0f;
+        if (mesh->IntersectRayTriangles(localRay, localHitDist)) {
+            glm::vec3 localHitPoint = localRay.GetPoint(localHitDist);
+            glm::vec3 worldHitPoint = glm::vec3(worldMat * glm::vec4(localHitPoint, 1.0f));
+            outHitDist = glm::distance(worldRay.origin, worldHitPoint);
+            return true;
+        }
+        return false;
+    }
+
+    outHitDist = boxNear;
+    return true;
+}

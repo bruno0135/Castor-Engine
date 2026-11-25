@@ -123,3 +123,51 @@ void Mesh::DrawLines() const {
     glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(vertexCount));
     glBindVertexArray(0);
 }
+
+bool Mesh::IntersectRayTriangles(const Ray& localRay, float& closestHitDist) const {
+    float minHitDist = std::numeric_limits<float>::max();
+    bool hit = false;
+    glm::vec2 uv;
+
+    if (IsIndexed()) {
+        for (size_t i = 0; i + 2 < indicesData.size(); i += 3) {
+            unsigned int idx0 = indicesData[i];
+            unsigned int idx1 = indicesData[i + 1];
+            unsigned int idx2 = indicesData[i + 2];
+
+            if (idx0 < verticesData.size() && idx1 < verticesData.size() && idx2 < verticesData.size()) {
+                const glm::vec3& v0 = verticesData[idx0].position;
+                const glm::vec3& v1 = verticesData[idx1].position;
+                const glm::vec3& v2 = verticesData[idx2].position;
+
+                float dist = 0.0f;
+                if (IntersectRayTriangle(localRay, v0, v1, v2, dist, uv)) {
+                    if (dist > 0.0001f && dist < minHitDist) {
+                        minHitDist = dist;
+                        hit = true;
+                    }
+                }
+            }
+        }
+    } else {
+        for (size_t i = 0; i + 2 < verticesData.size(); i += 3) {
+            const glm::vec3& v0 = verticesData[i].position;
+            const glm::vec3& v1 = verticesData[i + 1].position;
+            const glm::vec3& v2 = verticesData[i + 2].position;
+
+            float dist = 0.0f;
+            if (IntersectRayTriangle(localRay, v0, v1, v2, dist, uv)) {
+                if (dist > 0.0001f && dist < minHitDist) {
+                    minHitDist = dist;
+                    hit = true;
+                }
+            }
+        }
+    }
+
+    if (hit) {
+        closestHitDist = minHitDist;
+        return true;
+    }
+    return false;
+}
