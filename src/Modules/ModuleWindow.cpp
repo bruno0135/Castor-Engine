@@ -15,7 +15,7 @@ bool ModuleWindow::Init() {
         return false;
     }
 
-    SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
+    SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_FULLSCREEN;
     window = SDL_CreateWindow(title.c_str(), width, height, flags);
 
     if (!window) {
@@ -23,8 +23,9 @@ bool ModuleWindow::Init() {
         return false;
     }
 
+    SDL_SetWindowFullscreen(window, true);
     SDL_GetWindowSize(window, &width, &height);
-    LOG("Window created successfully ({}x{})", width, height);
+    LOG("Window created successfully in Fullscreen ({}x{})", width, height);
     return true;
 }
 

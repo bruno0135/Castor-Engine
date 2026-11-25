@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Module.h"
+#include "Renderer/Frustum.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <cstdint>
@@ -15,6 +16,7 @@ public:
 
     glm::mat4 GetViewMatrix() const;
     glm::mat4 GetProjectionMatrix() const;
+    Frustum GetFrustum() const { return Frustum(GetProjectionMatrix() * GetViewMatrix()); }
 
     void SetAspectRatio(float aspect) { aspectRatio = aspect; }
     float GetAspectRatio() const { return aspectRatio; }

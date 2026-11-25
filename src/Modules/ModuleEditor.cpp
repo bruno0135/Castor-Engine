@@ -816,6 +816,18 @@ void ModuleEditor::RenderInspectorPanel() {
 
                 ImGui::Checkbox("Mostrar AABB Global (Verde)", &meshComp->showAABB);
                 ImGui::Checkbox("Mostrar OBB Orientado (Azul)", &meshComp->showOBB);
+
+                if (App && App->render && App->render->frustumCulling) {
+                    bool inFrustum = App->render->GetActiveFrustum().ContainsAABB(globalAABB);
+                    ImGui::Spacing();
+                    ImGui::Text("Frustum Culling:");
+                    ImGui::SameLine();
+                    if (inFrustum) {
+                        ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.2f, 1.0f), "[VISIBLE]");
+                    } else {
+                        ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "[CULLED / FUERA DE VISION]");
+                    }
+                }
             } else {
                 ImGui::TextDisabled("AABB no disponible para esta malla.");
             }
@@ -1302,6 +1314,28 @@ void ModuleEditor::RenderConfigurationPanel() {
                     ImGui::ColorEdit4("Color de Fondo (Clear Color)", &App->render->clearColor.x);
 
                     ImGui::Spacing();
+                    ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Frustum Culling & Visibilidad:");
+                    ImGui::Separator();
+                    ImGui::Checkbox("Activar Frustum Culling", &App->render->frustumCulling);
+                    if (App->render->frustumCulling) {
+                        ImGui::Indent();
+                        ImGui::Checkbox("Apoyado en Octree (Aceleración Espacial)", &App->render->useOctree);
+                        ImGui::Checkbox("Congelar Frustum (Freeze Debug)", &App->render->freezeFrustum);
+                        if (App->render->freezeFrustum) {
+                            ImGui::SameLine();
+                            ImGui::Checkbox("Mostrar Frustum Congelado", &App->render->showFrozenFrustum);
+                        }
+                        ImGui::Checkbox("Colorear Visibilidad AABB (Verde = Visible, Rojo = Culled)", &App->render->showCullingColors);
+                        ImGui::Unindent();
+
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "Estadísticas de Culling:");
+                        ImGui::BulletText("Mallas Totales:      %d", App->render->totalMeshes);
+                        ImGui::BulletText("Mallas Renderizadas: %d", App->render->renderedMeshes);
+                        ImGui::BulletText("Mallas Descartadas:  %d (%.1f%% culled)", App->render->culledMeshes, App->render->cullingPercentage);
+                    }
+
+                    ImGui::Spacing();
                     ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Escena y Cuadrícula:");
                     ImGui::Separator();
                     ImGui::Checkbox("Mostrar Cuadrícula 3D (Grid Floor)", &App->render->showGrid);
@@ -1581,6 +1615,25 @@ void ModuleEditor::RenderConfigurationPanel() {
                         ImGui::SameLine();
                         if (ImGui::Button("Limpiar Octree")) {
                             octree->Clear();
+                        }
+
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Frustum Culling apoyado en Octree:");
+                        ImGui::Separator();
+                        if (App && App->render) {
+                            ImGui::Checkbox("Activar Frustum Culling##OctreeTab", &App->render->frustumCulling);
+                            ImGui::Checkbox("Congelar Frustum (Freeze Debug)##OctreeTab", &App->render->freezeFrustum);
+                            if (App->render->freezeFrustum) {
+                                ImGui::SameLine();
+                                ImGui::Checkbox("Mostrar Frustum Congelado##OctreeTab", &App->render->showFrozenFrustum);
+                            }
+                            ImGui::Checkbox("Colorear Visibilidad (Verde/Rojo)##OctreeTab", &App->render->showCullingColors);
+
+                            ImGui::Spacing();
+                            ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "Rendimiento y Descarte:");
+                            ImGui::BulletText("Mallas Totales:      %d", App->render->totalMeshes);
+                            ImGui::BulletText("Mallas Renderizadas: %d", App->render->renderedMeshes);
+                            ImGui::BulletText("Mallas Descartadas:  %d (%.1f%% culled)", App->render->culledMeshes, App->render->cullingPercentage);
                         }
 
                         ImGui::Spacing();

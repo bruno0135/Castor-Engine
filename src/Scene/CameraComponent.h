@@ -2,6 +2,7 @@
 
 #include "Scene/Component.h"
 #include "Renderer/AABB.h"
+#include "Renderer/Frustum.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glad/glad.h>
@@ -9,46 +10,6 @@
 #include <memory>
 
 class Shader;
-
-// ─── Mathematical Plane ────────────────────────────────────────────────────────
-// Equation: normal.x * x + normal.y * y + normal.z * z + distance = 0
-// Normal points toward the inside of the frustum half-space.
-struct FrustumPlane {
-    glm::vec3 normal{0.0f, 1.0f, 0.0f};
-    float distance = 0.0f;
-
-    FrustumPlane() = default;
-    FrustumPlane(const glm::vec3& n, float d) : normal(n), distance(d) {}
-    FrustumPlane(float a, float b, float c, float d) : normal(a, b, c), distance(d) {
-        Normalize();
-    }
-
-    void Normalize() {
-        float len = glm::length(normal);
-        if (len > 0.00001f) {
-            normal /= len;
-            distance /= len;
-        }
-    }
-
-    // Signed distance from point to plane:
-    // > 0 if point is inside the half-space
-    // = 0 if point is on the plane
-    // < 0 if point is outside the half-space
-    float DistanceToPoint(const glm::vec3& point) const {
-        return glm::dot(normal, point) + distance;
-    }
-};
-
-enum class FrustumPlaneIndex {
-    Near = 0,
-    Far,
-    Left,
-    Right,
-    Top,
-    Bottom,
-    Count = 6
-};
 
 // ─── Camera Component ─────────────────────────────────────────────────────────
 class CameraComponent : public Component {
@@ -102,6 +63,7 @@ public:
 
     // --- Mathematical Frustum Queries & Culling ---
     void UpdateFrustum() const;
+    Frustum GetFrustum() const { return Frustum(GetViewProjectionMatrix()); }
     const std::array<FrustumPlane, 6>& GetPlanes() const;
     const std::array<glm::vec3, 8>& GetCorners() const;
 

@@ -210,15 +210,50 @@ void ModuleRender::RenderScene() {
     model = glm::rotate(model, glm::radians(modelRotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
     model = glm::scale(model, modelScale);
 
+    // ─── Frustum Culling Setup ───────────────────────────────────────────────
+    Frustum cameraFrustum(projection * view);
+    if (freezeFrustum) {
+        if (!hasFrozenFrustum) {
+            frozenFrustum = cameraFrustum;
+            hasFrozenFrustum = true;
+        }
+        activeFrustum = frozenFrustum;
+    } else {
+        hasFrozenFrustum = false;
+        activeFrustum = cameraFrustum;
+    }
+
+    totalMeshes = 0;
+    renderedMeshes = 0;
+    culledMeshes = 0;
+
+    visibleGameObjects.clear();
+    usingOctreeForCulling = false;
+
+    // Use Octree acceleration structure for Frustum Culling when enabled
+    if (frustumCulling && useOctree && App->scene && App->scene->GetOctree() && !App->scene->GetOctree()->IsEmpty()) {
+        std::vector<GameObject*> visibleList;
+        App->scene->GetOctree()->QueryFrustum(activeFrustum, visibleList);
+        visibleGameObjects.insert(visibleList.begin(), visibleList.end());
+        usingOctreeForCulling = true;
+    }
+
     // 4. Render Scene Graph: Únicamente el modelo 3D importado con sus mallas, texturas y normales
     if (App->GetRootGameObject()) {
         glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
         RenderSceneGraph(App->GetRootGameObject(), model);
     }
 
+    cullingPercentage = (totalMeshes > 0) ? (static_cast<float>(culledMeshes) / static_cast<float>(totalMeshes) * 100.0f) : 0.0f;
+
     // 5. Render Octree debug wireframe if enabled
     if (App->scene && App->scene->showOctree && App->scene->GetOctree()) {
         App->scene->GetOctree()->Draw(currentViewMatrix, currentProjectionMatrix, App->scene->octreeColor);
+    }
+
+    // 6. Render Frozen Frustum wireframe if active
+    if (freezeFrustum && showFrozenFrustum && hasFrozenFrustum) {
+        frozenFrustum.DrawWireframe(currentViewMatrix, currentProjectionMatrix, glm::vec4(1.0f, 0.85f, 0.15f, 1.0f));
     }
 
     defaultShader->Unuse();
@@ -278,66 +313,105 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
     }
 
     if (meshComp && meshComp->IsActive()) {
-        defaultShader->SetMat4("model_matrix", worldMat);
+        totalMeshes++;
 
-        // Aplicar textura según modo configurado
-        bool shouldTexture = textureEnabled && (textureMode != TextureMode::None);
+        // Calculate world-space AABB for Frustum culling and visual debug
+        AABB worldAABB = (baseTransform == glm::mat4(1.0f))
+            ? meshComp->GetGlobalAABB()
+            : meshComp->GetLocalAABB().GetTransformed(worldMat);
 
-        GLuint tid = 0;
-        if (shouldTexture) {
-            if (textureMode == TextureMode::Checkerboard) {
-                auto checker = TextureLoader::GetCheckerboardTexture();
-                if (checker && checker->IsValid()) tid = checker->GetID();
+        // ─── Frustum Culling & Visibility Test (apoyado en Octree) ───────────
+        bool isVisible = true;
+        if (frustumCulling) {
+            if (usingOctreeForCulling) {
+                // Hierarchical Octree Frustum Culling
+                if (visibleGameObjects.find(go) != visibleGameObjects.end()) {
+                    isVisible = true;
+                } else if (App->scene && App->scene->GetOctree() && !App->scene->GetOctree()->Contains(go)) {
+                    // Object not indexed in Octree: test Frustum vs AABB directly
+                    isVisible = activeFrustum.ContainsAABB(worldAABB);
+                } else {
+                    // Object was indexed in the Octree and discarded by Octree spatial query
+                    isVisible = false;
+                }
             } else {
-                auto* texComp = go->GetComponent<ComponentTexture>();
-                if (texComp) {
-                    tid = texComp->GetActiveTextureID();
-                }
-                if (tid == 0 && go->GetParent()) {
-                    auto* parentTex = go->GetParent()->GetComponent<ComponentTexture>();
-                    if (parentTex) tid = parentTex->GetActiveTextureID();
-                }
-                if (tid == 0 && activeTexture && activeTexture->IsValid()) {
-                    tid = activeTexture->GetID();
-                }
+                // Direct Frustum vs AABB intersection test
+                isVisible = activeFrustum.ContainsAABB(worldAABB);
             }
         }
 
-        if (tid != 0) {
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, tid);
-            defaultShader->SetInt("diffuseTexture", 0);
-            defaultShader->SetBool("useTexture", true);
+        // Render mesh ONLY if visible inside the Frustum
+        if (isVisible) {
+            renderedMeshes++;
+
+            defaultShader->SetMat4("model_matrix", worldMat);
+
+            // Aplicar textura según modo configurado
+            bool shouldTexture = textureEnabled && (textureMode != TextureMode::None);
+
+            GLuint tid = 0;
+            if (shouldTexture) {
+                if (textureMode == TextureMode::Checkerboard) {
+                    auto checker = TextureLoader::GetCheckerboardTexture();
+                    if (checker && checker->IsValid()) tid = checker->GetID();
+                } else {
+                    auto* texComp = go->GetComponent<ComponentTexture>();
+                    if (texComp) {
+                        tid = texComp->GetActiveTextureID();
+                    }
+                    if (tid == 0 && go->GetParent()) {
+                        auto* parentTex = go->GetParent()->GetComponent<ComponentTexture>();
+                        if (parentTex) tid = parentTex->GetActiveTextureID();
+                    }
+                    if (tid == 0 && activeTexture && activeTexture->IsValid()) {
+                        tid = activeTexture->GetID();
+                    }
+                }
+            }
+
+            if (tid != 0) {
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, tid);
+                defaultShader->SetInt("diffuseTexture", 0);
+                defaultShader->SetBool("useTexture", true);
+            } else {
+                defaultShader->SetBool("useTexture", false);
+            }
+
+            meshComp->Draw();
+
+            // Dibuja normales si algún flag está activo 
+            if (meshComp->showVertexNormals || meshComp->showFaceNormals) {
+                meshComp->DrawNormals(worldMat, currentViewMatrix, currentProjectionMatrix);
+                // Re-activar el shader por defecto tras dibujar normales (usan su propio shader)
+                defaultShader->Use();
+            }
+
+            if (tid != 0) {
+                glBindTexture(GL_TEXTURE_2D, 0);
+            }
         } else {
-            defaultShader->SetBool("useTexture", false);
-        }
-
-        meshComp->Draw();
-
-        // Dibuja normales si algún flag está activo 
-        if (meshComp->showVertexNormals || meshComp->showFaceNormals) {
-            meshComp->DrawNormals(worldMat, currentViewMatrix, currentProjectionMatrix);
-            // Re-activar el shader por defecto tras dibujar normales (usan su propio shader)
-            defaultShader->Use();
+            // Mesh is discarded (culled) before rendering!
+            culledMeshes++;
         }
 
         // Dibuja Bounding Volumes (AABB / OBB)
         bool shouldDrawAABB = showAllAABBs || meshComp->showAABB;
         bool shouldDrawOBB  = showAllOBBs  || meshComp->showOBB;
         if (shouldDrawAABB || shouldDrawOBB) {
-            if (baseTransform == glm::mat4(1.0f)) {
-                if (shouldDrawAABB) {
-                    meshComp->GetGlobalAABB().Draw(currentViewMatrix, currentProjectionMatrix, meshComp->aabbColor);
-                }
-                if (shouldDrawOBB) {
+            glm::vec4 aabbColor = meshComp->aabbColor;
+            if (showCullingColors) {
+                // Color-coding: Green if rendered, Red if culled
+                aabbColor = isVisible ? glm::vec4(0.2f, 1.0f, 0.2f, 1.0f) : glm::vec4(1.0f, 0.25f, 0.25f, 0.85f);
+            }
+
+            if (shouldDrawAABB) {
+                worldAABB.Draw(currentViewMatrix, currentProjectionMatrix, aabbColor);
+            }
+            if (shouldDrawOBB) {
+                if (baseTransform == glm::mat4(1.0f)) {
                     AABB::DrawWireframe(meshComp->GetOBBCorners(), currentViewMatrix, currentProjectionMatrix, meshComp->obbColor);
-                }
-            } else {
-                if (shouldDrawAABB) {
-                    AABB globalBox = meshComp->GetLocalAABB().GetTransformed(worldMat);
-                    globalBox.Draw(currentViewMatrix, currentProjectionMatrix, meshComp->aabbColor);
-                }
-                if (shouldDrawOBB) {
+                } else {
                     auto localCorners = meshComp->GetLocalAABB().GetCorners();
                     std::array<glm::vec3, 8> obbCorners{};
                     for (size_t i = 0; i < 8; ++i) {
@@ -347,10 +421,6 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
                 }
             }
             defaultShader->Use();
-        }
-
-        if (tid != 0) {
-            glBindTexture(GL_TEXTURE_2D, 0);
         }
     }
 

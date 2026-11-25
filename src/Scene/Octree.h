@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Renderer/AABB.h"
+#include "Renderer/Frustum.h"
 #include <glm/glm.hpp>
 #include <vector>
 #include <array>
@@ -29,6 +30,7 @@ public:
 
     // Spatial queries
     void CollectIntersections(const AABB& queryBox, std::vector<GameObject*>& outCandidates) const;
+    void CollectFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates) const;
     void CollectFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates) const;
     void CollectAllObjects(std::vector<GameObject*>& outObjects) const;
 
@@ -73,8 +75,11 @@ public:
 
     // Spatial and Frustum Culling queries
     std::vector<GameObject*> Query(const AABB& queryBox) const;
+    std::vector<GameObject*> QueryFrustum(const Frustum& frustum) const;
+    void QueryFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates) const;
     std::vector<GameObject*> QueryFrustum(const CameraComponent* camera) const;
     void QueryFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates) const;
+    bool Contains(GameObject* go) const { return allObjects.find(go) != allObjects.end(); }
 
     // Debug drawing of octree wireframe boxes
     void Draw(const glm::mat4& view, const glm::mat4& projection,

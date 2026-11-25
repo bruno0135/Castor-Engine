@@ -135,25 +135,37 @@ void OctreeNode::CollectIntersections(const AABB& queryBox, std::vector<GameObje
     }
 }
 
-void OctreeNode::CollectFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates) const {
-    if (!camera) return;
-
-    // Frustum vs AABB test: if node is outside camera frustum, cull the entire branch
-    if (!camera->ContainsAABB(bounds)) {
+void OctreeNode::CollectFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates) const {
+    // Frustum vs AABB test (hierarchical spatial culling):
+    FrustumAABBResult res = frustum.TestAABB(bounds);
+    if (res == FrustumAABBResult::Outside) {
+        // Node is completely outside: cull this entire branch!
         return;
     }
 
+    if (res == FrustumAABBResult::Inside) {
+        // Node is completely inside: all objects in this branch are visible without further plane tests
+        CollectAllObjects(outCandidates);
+        return;
+    }
+
+    // Node intersects frustum boundaries: test objects directly and recurse to children
     for (GameObject* go : objects) {
-        if (go && camera->ContainsAABB(go->GetGlobalAABB())) {
+        if (go && frustum.ContainsAABB(go->GetGlobalAABB())) {
             outCandidates.push_back(go);
         }
     }
 
     if (!IsLeaf()) {
         for (int i = 0; i < 8; ++i) {
-            children[i]->CollectFrustum(camera, outCandidates);
+            children[i]->CollectFrustum(frustum, outCandidates);
         }
     }
+}
+
+void OctreeNode::CollectFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates) const {
+    if (!camera) return;
+    CollectFrustum(camera->GetFrustum(), outCandidates);
 }
 
 void OctreeNode::CollectAllObjects(std::vector<GameObject*>& outObjects) const {
@@ -345,6 +357,18 @@ std::vector<GameObject*> Octree::Query(const AABB& queryBox) const {
     return result;
 }
 
+std::vector<GameObject*> Octree::QueryFrustum(const Frustum& frustum) const {
+    std::vector<GameObject*> result;
+    QueryFrustum(frustum, result);
+    return result;
+}
+
+void Octree::QueryFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates) const {
+    if (root) {
+        root->CollectFrustum(frustum, outCandidates);
+    }
+}
+
 std::vector<GameObject*> Octree::QueryFrustum(const CameraComponent* camera) const {
     std::vector<GameObject*> result;
     QueryFrustum(camera, result);
@@ -353,7 +377,7 @@ std::vector<GameObject*> Octree::QueryFrustum(const CameraComponent* camera) con
 
 void Octree::QueryFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates) const {
     if (root && camera) {
-        root->CollectFrustum(camera, outCandidates);
+        root->CollectFrustum(camera->GetFrustum(), outCandidates);
     }
 }
 

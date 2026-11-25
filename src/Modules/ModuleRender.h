@@ -4,10 +4,12 @@
 #include "Renderer/Framebuffer.h"
 #include "Renderer/Shader.h"
 #include "Renderer/Mesh.h"
+#include "Renderer/Frustum.h"
 #include <SDL3/SDL.h>
 #include <glm/glm.hpp>
 #include <memory>
 #include <string>
+#include <unordered_set>
 
 class GameObject;
 
@@ -44,6 +46,23 @@ public:
     bool showAllAABBs = false; // Visualizar todos los AABB de la escena
     bool showAllOBBs  = false; // Visualizar todos los OBB de la escena
     glm::vec4 clearColor{0.10f, 0.10f, 0.12f, 1.0f};
+
+    // Frustum Culling & Visibility configuration
+    bool frustumCulling = true;           // Activar / desactivar Frustum Culling
+    bool useOctree = true;                // Utilizar aceleración espacial Octree para el culling
+    bool freezeFrustum = false;           // Congelar el frustum para depuración visual
+    bool showFrozenFrustum = true;        // Dibujar el frustum congelado en wireframe
+    bool showCullingColors = false;       // Colorear AABBs según visibilidad (Verde = visible, Rojo = descartado)
+
+    // Estadísticas de renderizado / descarte (Frustum Culling)
+    int totalMeshes = 0;
+    int renderedMeshes = 0;
+    int culledMeshes = 0;
+    float cullingPercentage = 0.0f;
+
+    const Frustum& GetActiveFrustum() const { return activeFrustum; }
+    const Frustum& GetFrozenFrustum() const { return frozenFrustum; }
+    bool IsFrustumFrozen() const { return freezeFrustum && hasFrozenFrustum; }
 
     // VSync configuration
     void SetVSync(bool enable);
@@ -97,6 +116,12 @@ private:
     std::unique_ptr<Framebuffer> previewFramebuffer;
     glm::mat4 currentViewMatrix{1.0f};
     glm::mat4 currentProjectionMatrix{1.0f};
+
+    Frustum activeFrustum;
+    Frustum frozenFrustum;
+    bool hasFrozenFrustum = false;
+    std::unordered_set<GameObject*> visibleGameObjects;
+    bool usingOctreeForCulling = false;
 
     SDL_GLContext glContext = nullptr;
     std::unique_ptr<Framebuffer> framebuffer;
