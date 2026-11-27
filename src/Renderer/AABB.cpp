@@ -7,6 +7,8 @@
 static GLuint s_aabbVAO = 0;
 static GLuint s_aabbVBO = 0;
 static GLuint s_aabbEBO = 0;
+static GLuint s_lineVAO = 0;
+static GLuint s_lineVBO = 0;
 static std::unique_ptr<Shader> s_aabbShader = nullptr;
 
 static const char* kAABBVertSrc = R"(#version 460 core
@@ -93,7 +95,52 @@ void AABB::Draw(const glm::mat4& view, const glm::mat4& projection,
     DrawWireframe(GetCorners(), view, projection, color);
 }
 
+void AABB::DrawLine(const glm::vec3& start, const glm::vec3& end,
+                    const glm::mat4& view, const glm::mat4& projection,
+                    const glm::vec4& color) {
+    InitAABBGL();
+    if (!s_aabbShader) return;
+
+    if (s_lineVAO == 0) {
+        glGenVertexArrays(1, &s_lineVAO);
+        glGenBuffers(1, &s_lineVBO);
+
+        glBindVertexArray(s_lineVAO);
+        glBindBuffer(GL_ARRAY_BUFFER, s_lineVBO);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(glm::vec3) * 2, nullptr, GL_DYNAMIC_DRAW);
+
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), (void*)0);
+        glEnableVertexAttribArray(0);
+
+        glBindVertexArray(0);
+    }
+
+    glm::vec3 linePoints[2] = { start, end };
+    glBindBuffer(GL_ARRAY_BUFFER, s_lineVBO);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(linePoints), linePoints);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    s_aabbShader->Use();
+    s_aabbShader->SetMat4("u_view", view);
+    s_aabbShader->SetMat4("u_projection", projection);
+    s_aabbShader->SetVec4("u_color", color);
+
+    glBindVertexArray(s_lineVAO);
+    glDrawArrays(GL_LINES, 0, 2);
+    glBindVertexArray(0);
+
+    s_aabbShader->Unuse();
+}
+
 void AABB::CleanUpGL() {
+    if (s_lineVAO != 0) {
+        glDeleteVertexArrays(1, &s_lineVAO);
+        s_lineVAO = 0;
+    }
+    if (s_lineVBO != 0) {
+        glDeleteBuffers(1, &s_lineVBO);
+        s_lineVBO = 0;
+    }
     if (s_aabbEBO != 0) {
         glDeleteBuffers(1, &s_aabbEBO);
         s_aabbEBO = 0;

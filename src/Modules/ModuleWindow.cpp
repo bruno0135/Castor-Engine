@@ -15,7 +15,7 @@ bool ModuleWindow::Init() {
         return false;
     }
 
-    SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_FULLSCREEN;
+    SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
     window = SDL_CreateWindow(title.c_str(), width, height, flags);
 
     if (!window) {
@@ -23,9 +23,10 @@ bool ModuleWindow::Init() {
         return false;
     }
 
-    SDL_SetWindowFullscreen(window, true);
+    SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     SDL_GetWindowSize(window, &width, &height);
-    LOG("Window created successfully in Fullscreen ({}x{})", width, height);
+    currentMode = WindowMode::Windowed;
+    LOG("Window created successfully in Windowed mode ({}x{})", width, height);
     return true;
 }
 
@@ -45,6 +46,54 @@ void ModuleWindow::SetTitle(const char* newTitle) {
     }
 }
 
+WindowMode ModuleWindow::GetWindowMode() const {
+    if (!window) return currentMode;
+    SDL_WindowFlags flags = SDL_GetWindowFlags(window);
+    if ((flags & SDL_WINDOW_FULLSCREEN) != 0) {
+        return (currentMode == WindowMode::Fullscreen) ? WindowMode::Fullscreen : WindowMode::WindowedFullscreen;
+    }
+    if ((flags & SDL_WINDOW_BORDERLESS) != 0) {
+        return WindowMode::WindowedFullscreen;
+    }
+    return WindowMode::Windowed;
+}
+
+void ModuleWindow::SetWindowMode(WindowMode mode) {
+    if (!window) return;
+    currentMode = mode;
+
+    switch (mode) {
+    case WindowMode::Windowed:
+        SDL_SetWindowFullscreen(window, false);
+        SDL_SetWindowBordered(window, true);
+        if (width < 640 || height < 480) { width = 1600; height = 900; }
+        SDL_SetWindowSize(window, width, height);
+        SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        LOG("[Window] Switched to Windowed mode ({}x{})", width, height);
+        break;
+
+    case WindowMode::WindowedFullscreen:
+        // SDL3: passing nullptr as fullscreen mode engages Borderless Desktop Fullscreen
+        SDL_SetWindowFullscreenMode(window, nullptr);
+        SDL_SetWindowFullscreen(window, true);
+        LOG("[Window] Switched to Windowed Fullscreen (Borderless Desktop)");
+        break;
+
+    case WindowMode::Fullscreen:
+        SDL_SetWindowFullscreen(window, true);
+        LOG("[Window] Switched to Exclusive Fullscreen mode");
+        break;
+    }
+}
+
+void ModuleWindow::ToggleFullscreen() {
+    if (GetWindowMode() == WindowMode::Windowed) {
+        SetWindowMode(WindowMode::WindowedFullscreen);
+    } else {
+        SetWindowMode(WindowMode::Windowed);
+    }
+}
+
 bool ModuleWindow::IsFullscreen() const {
     if (window) {
         return (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
@@ -53,9 +102,7 @@ bool ModuleWindow::IsFullscreen() const {
 }
 
 void ModuleWindow::SetFullscreen(bool fullscreen) {
-    if (window) {
-        SDL_SetWindowFullscreen(window, fullscreen);
-    }
+    SetWindowMode(fullscreen ? WindowMode::WindowedFullscreen : WindowMode::Windowed);
 }
 
 bool ModuleWindow::IsBorderless() const {

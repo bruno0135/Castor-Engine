@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Module.h"
+#include "Renderer/AABB.h"
 #include <glm/glm.hpp>
 #include <memory>
 #include <string>
@@ -43,7 +44,17 @@ public:
     bool useOctree = true;       // Usar Octree para aceleración espacial / Frustum culling / Picking
     bool showOctree = false;     // Visualizar la estructura de nodos del Octree
     bool testRayTriangles = true;// Ray-Triangle preciso (true) vs Ray-AABB rápido (false)
+    bool showDebugRay = false;   // Visualizar el rayo de selección en el viewport
     glm::vec4 octreeColor{0.0f, 0.85f, 0.95f, 1.0f}; // Cyan para Octree
+    glm::vec4 debugRayColor{1.0f, 0.2f, 0.2f, 1.0f}; // Rojo para Rayo de Picking
+
+    // Debug ray state and rendering
+    const Ray& GetLastRay() const { return lastRay; }
+    bool HasLastRay() const { return hasLastRay; }
+    const glm::vec3& GetLastHitPoint() const { return lastHitPoint; }
+    float GetLastHitDistance() const { return lastHitDist; }
+    GameObject* GetLastHitGameObject() const { return lastHitGO; }
+    void DrawDebugRay(const glm::mat4& view, const glm::mat4& projection) const;
 
     // Queue deferred operations to prevent modifying hierarchy during traversal
     void QueueReparent(GameObject* child, GameObject* newParent);
@@ -65,4 +76,11 @@ private:
     std::vector<ReparentRequest> pendingReparents;
     std::vector<GameObject*> pendingDestroys;
     bool isCleanedUp = false;
+
+    // Last raycast selection data
+    Ray lastRay;
+    bool hasLastRay = false;
+    glm::vec3 lastHitPoint{ 0.0f };
+    float lastHitDist = -1.0f;
+    GameObject* lastHitGO = nullptr;
 };

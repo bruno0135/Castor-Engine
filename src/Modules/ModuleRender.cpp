@@ -251,6 +251,11 @@ void ModuleRender::RenderScene() {
         App->scene->GetOctree()->Draw(currentViewMatrix, currentProjectionMatrix, App->scene->octreeColor);
     }
 
+    // 5b. Render Raycast Picking debug line if enabled
+    if (App->scene && App->scene->showDebugRay) {
+        App->scene->DrawDebugRay(currentViewMatrix, currentProjectionMatrix);
+    }
+
     // 6. Render Frozen Frustum wireframe if active
     if (freezeFrustum && showFrozenFrustum && hasFrozenFrustum) {
         frozenFrustum.DrawWireframe(currentViewMatrix, currentProjectionMatrix, glm::vec4(1.0f, 0.85f, 0.15f, 1.0f));

@@ -267,7 +267,7 @@ bool ComponentMesh::IntersectRay(const Ray& worldRay, float& outHitDist, bool te
 
     // If triangle testing is disabled or mesh object is missing, return AABB hit
     if (!testTriangles || !mesh) {
-        outHitDist = boxNear;
+        outHitDist = (boxNear > 0.0001f) ? boxNear : ((boxFar > 0.0001f) ? boxFar : 0.0f);
         return true;
     }
 
@@ -290,6 +290,6 @@ bool ComponentMesh::IntersectRay(const Ray& worldRay, float& outHitDist, bool te
         return false;
     }
 
-    outHitDist = boxNear;
+    outHitDist = (boxNear > 0.0001f) ? boxNear : ((boxFar > 0.0001f) ? boxFar : 0.0f);
     return true;
 }

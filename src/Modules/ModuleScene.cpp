@@ -191,37 +191,89 @@ GameObject* ModuleScene::CastRay(const Ray& ray, float& outHitDist, bool testTri
     GameObject* closestGO = nullptr;
 
     std::vector<GameObject*> candidates;
+    bool octreeQueried = false;
 
     // 1. Spatial acceleration query via Octree
-    if (useOctree && octree && !octree->IsEmpty()) {
+    if (useOctree && octree && !octree->IsEmpty() && octree->GetObjectCount() > 0) {
         octree->QueryRay(ray, candidates);
+        octreeQueried = true;
     }
 
-    // Fallback if octree is disabled, empty, or returns no candidates
-    if (candidates.empty() && rootGameObject) {
+    // Fallback if octree is disabled, uninitialized, or contains no objects
+    if (!octreeQueried && rootGameObject) {
         CollectGeometryGameObjects(rootGameObject.get(), candidates);
     }
 
-    // 2. Perform intersection testing on candidates: Ray-AABB first, then Ray-Triangle if enabled
+    // 2. Collect and sort candidates by AABB intersection distance (tNear) for early pruning
+    struct CandidateHit {
+        GameObject* go = nullptr;
+        float aabbNear = 0.0f;
+    };
+    std::vector<CandidateHit> sortedCandidates;
+    sortedCandidates.reserve(candidates.size());
+
     for (GameObject* candidate : candidates) {
         if (!candidate || !candidate->IsActiveInHierarchy()) continue;
+        float tNear = 0.0f, tFar = 0.0f;
+        if (candidate->GetGlobalAABB().Intersects(ray, tNear, tFar)) {
+            sortedCandidates.push_back({ candidate, tNear });
+        }
+    }
 
-        auto* meshComp = candidate->GetComponent<ComponentMesh>();
+    std::sort(sortedCandidates.begin(), sortedCandidates.end(), [](const CandidateHit& a, const CandidateHit& b) {
+        return a.aabbNear < b.aabbNear;
+    });
+
+    // 3. Perform intersection testing: Ray-AABB first, then Ray-Triangle if enabled
+    for (const auto& item : sortedCandidates) {
+        // Early pruning: if this candidate's bounding box is farther than the closest confirmed hit,
+        // no triangle inside this candidate can possibly be closer. Prune!
+        if (item.aabbNear >= closestDist) {
+            break;
+        }
+
+        auto* meshComp = item.go->GetComponent<ComponentMesh>();
         if (!meshComp) continue;
 
         float hitDist = 0.0f;
         if (meshComp->IntersectRay(ray, hitDist, testTriangles)) {
-            if (hitDist > 0.0001f && hitDist < closestDist) {
+            if (hitDist >= 0.0f && hitDist < closestDist) {
                 closestDist = hitDist;
-                closestGO = candidate;
+                closestGO = item.go;
             }
         }
     }
 
+    // 4. Update debug ray state
+    lastRay = ray;
+    hasLastRay = true;
+    lastHitGO = closestGO;
+
     if (closestGO) {
         outHitDist = closestDist;
+        lastHitDist = closestDist;
+        lastHitPoint = ray.GetPoint(closestDist);
         return closestGO;
+    } else {
+        lastHitDist = -1.0f;
+        lastHitPoint = glm::vec3(0.0f);
     }
 
     return nullptr;
+}
+
+void ModuleScene::DrawDebugRay(const glm::mat4& view, const glm::mat4& projection) const {
+    if (!hasLastRay) return;
+
+    float drawLength = (lastHitDist > 0.0f) ? (lastHitDist + 1.0f) : 80.0f;
+    glm::vec3 rayEnd = lastRay.origin + lastRay.direction * drawLength;
+
+    // Draw the 3D ray segment
+    AABB::DrawLine(lastRay.origin, rayEnd, view, projection, debugRayColor);
+
+    // If an object was hit, render a small 3D marker at the exact impact point
+    if (lastHitDist > 0.0f) {
+        AABB hitMarker(lastHitPoint - glm::vec3(0.06f), lastHitPoint + glm::vec3(0.06f));
+        hitMarker.Draw(view, projection, glm::vec4(1.0f, 0.9f, 0.15f, 1.0f));
+    }
 }

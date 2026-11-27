@@ -181,6 +181,11 @@ struct AABB {
                               const glm::mat4& view, const glm::mat4& projection,
                               const glm::vec4& color = {0.2f, 1.0f, 0.2f, 1.0f});
 
+    // Renders a 3D line segment between two world-space points (useful for debug rays)
+    static void DrawLine(const glm::vec3& start, const glm::vec3& end,
+                         const glm::mat4& view, const glm::mat4& projection,
+                         const glm::vec4& color = {1.0f, 0.2f, 0.2f, 1.0f});
+
     // Cleanup GPU resources used for debug drawing
     static void CleanUpGL();
 };

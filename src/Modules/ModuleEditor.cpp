@@ -265,6 +265,22 @@ void ModuleEditor::RenderDockspace() {
             ImGui::MenuItem("Inspector", nullptr, &showInspector);
             ImGui::MenuItem("Configuration", nullptr, &showConfiguration);
             ImGui::Separator();
+            if (ImGui::BeginMenu("Modo de Ventana")) {
+                if (App->window) {
+                    WindowMode mode = App->window->GetWindowMode();
+                    if (ImGui::MenuItem("Ventana (Windowed)", nullptr, mode == WindowMode::Windowed)) {
+                        App->window->SetWindowMode(WindowMode::Windowed);
+                    }
+                    if (ImGui::MenuItem("Ventana Completa sin Bordes (Windowed Fullscreen)", "F11", mode == WindowMode::WindowedFullscreen)) {
+                        App->window->SetWindowMode(WindowMode::WindowedFullscreen);
+                    }
+                    if (ImGui::MenuItem("Pantalla Completa Exclusiva (Fullscreen)", nullptr, mode == WindowMode::Fullscreen)) {
+                        App->window->SetWindowMode(WindowMode::Fullscreen);
+                    }
+                }
+                ImGui::EndMenu();
+            }
+            ImGui::Separator();
             if (ImGui::MenuItem("Reset Layout")) {
                 needLayoutReset = true;
                 showViewport = true;
@@ -362,6 +378,13 @@ void ModuleEditor::RenderDockspace() {
         }
 
         ImGui::EndMenuBar();
+    }
+
+    // F11 global shortcut to toggle between Windowed and Windowed Fullscreen
+    if (ImGui::IsKeyPressed(ImGuiKey_F11, false) && !ImGui::GetIO().WantTextInput) {
+        if (App->window) {
+            App->window->ToggleFullscreen();
+        }
     }
 
     ImGui::End();
@@ -1456,15 +1479,19 @@ void ModuleEditor::RenderConfigurationPanel() {
                     }
 
                     ImGui::Spacing();
-                    bool fs = App->window->IsFullscreen();
-                    if (ImGui::Checkbox("Pantalla Completa (Fullscreen)", &fs)) {
-                        App->window->SetFullscreen(fs);
+                    ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Modo de Ventana:");
+                    const char* windowModes[] = {
+                        "Ventana (Windowed)",
+                        "Ventana Completa sin Bordes (Windowed Fullscreen)",
+                        "Pantalla Completa Exclusiva (Fullscreen)"
+                    };
+                    int currentModeIdx = App->window ? static_cast<int>(App->window->GetWindowMode()) : 0;
+                    if (ImGui::Combo("Modo de Pantalla", &currentModeIdx, windowModes, IM_ARRAYSIZE(windowModes))) {
+                        if (App->window) {
+                            App->window->SetWindowMode(static_cast<WindowMode>(currentModeIdx));
+                        }
                     }
-
-                    bool borderless = App->window->IsBorderless();
-                    if (ImGui::Checkbox("Sin Bordes (Borderless)", &borderless)) {
-                        App->window->SetBorderless(borderless);
-                    }
+                    ImGui::TextDisabled("Atajo rapido: Pulsa F11 para alternar entre Ventana y Pantalla Completa.");
 
                     bool resizable = App->window->IsResizable();
                     if (ImGui::Checkbox("Redimensionable (Resizable)", &resizable)) {
@@ -1698,7 +1725,34 @@ void ModuleEditor::RenderConfigurationPanel() {
                         ImGui::Separator();
                         ImGui::Checkbox("Intersección Ray-Triángulo Precisa", &App->scene->testRayTriangles);
                         if (ImGui::IsItemHovered()) {
-                            ImGui::SetTooltip("Activado: prueba triángulo a triángulo (preciso).\nDesactivado: prueba contra el bounding box AABB (rápido).");
+                            ImGui::SetTooltip("Activado: prueba triángulo a triángulo con Möller-Trumbore (preciso).\nDesactivado: prueba contra el bounding box AABB (rápido).");
+                        }
+
+                        ImGui::Checkbox("Aceleración Espacial con Octree", &App->scene->useOctree);
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetTooltip("Usa la jerarquía espacial del Octree para filtrar rápidamente los objetos antes del test geométrico.");
+                        }
+
+                        ImGui::Checkbox("Visualizar Rayo de Selección (Debug Ray)", &App->scene->showDebugRay);
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetTooltip("Dibuja una línea 3D en el viewport representando el último rayo lanzado desde la cámara y su punto de impacto.");
+                        }
+
+                        if (App->scene->showDebugRay) {
+                            ImGui::ColorEdit4("Color del Rayo", (float*)&App->scene->debugRayColor, ImGuiColorEditFlags_NoInputs);
+                        }
+
+                        if (App->scene->HasLastRay()) {
+                            ImGui::Spacing();
+                            ImGui::TextDisabled("Último Raycast:");
+                            if (App->scene->GetLastHitGameObject()) {
+                                ImGui::BulletText("Objeto:    %s", App->scene->GetLastHitGameObject()->GetName().c_str());
+                                ImGui::BulletText("Distancia: %.2f m", App->scene->GetLastHitDistance());
+                                const glm::vec3& hp = App->scene->GetLastHitPoint();
+                                ImGui::BulletText("Impacto:   (%.2f, %.2f, %.2f)", hp.x, hp.y, hp.z);
+                            } else {
+                                ImGui::BulletText("Resultado: Sin impacto (espacio vacío)");
+                            }
                         }
                     }
                 }
