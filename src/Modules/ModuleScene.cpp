@@ -3,6 +3,7 @@
 #include "Scene/CameraComponent.h"
 #include "Scene/ComponentMesh.h"
 #include "Scene/Octree.h"
+#include "Renderer/DebugDraw.h"
 #include "Core/Globals.h"
 #include <functional>
 
@@ -253,10 +254,12 @@ GameObject* ModuleScene::CastRay(const Ray& ray, float& outHitDist, bool testTri
         outHitDist = closestDist;
         lastHitDist = closestDist;
         lastHitPoint = ray.GetPoint(closestDist);
+        DebugDraw::RecordRaycast(ray.origin, ray.direction, closestDist, true, closestGO->GetName());
         return closestGO;
     } else {
         lastHitDist = -1.0f;
         lastHitPoint = glm::vec3(0.0f);
+        DebugDraw::RecordRaycast(ray.origin, ray.direction, DebugDraw::defaultRayLength, false, "");
     }
 
     return nullptr;
@@ -265,15 +268,18 @@ GameObject* ModuleScene::CastRay(const Ray& ray, float& outHitDist, bool testTri
 void ModuleScene::DrawDebugRay(const glm::mat4& view, const glm::mat4& projection) const {
     if (!hasLastRay) return;
 
-    float drawLength = (lastHitDist > 0.0f) ? (lastHitDist + 1.0f) : 80.0f;
+    bool hasHit = (lastHitDist > 0.0f);
+    float drawLength = hasHit ? (lastHitDist + 0.1f) : DebugDraw::defaultRayLength;
     glm::vec3 rayEnd = lastRay.origin + lastRay.direction * drawLength;
+    glm::vec4 color = hasHit ? DebugDraw::rayHitColor : DebugDraw::rayMissColor;
 
     // Draw the 3D ray segment
-    AABB::DrawLine(lastRay.origin, rayEnd, view, projection, debugRayColor);
+    AABB::DrawLine(lastRay.origin, rayEnd, view, projection, color);
 
-    // If an object was hit, render a small 3D marker at the exact impact point
-    if (lastHitDist > 0.0f) {
-        AABB hitMarker(lastHitPoint - glm::vec3(0.06f), lastHitPoint + glm::vec3(0.06f));
+    // If an object was hit, render a marker at the exact impact point
+    if (hasHit && DebugDraw::showHitPointMarker) {
+        float mSize = DebugDraw::hitMarkerSize * 0.5f;
+        AABB hitMarker(lastHitPoint - glm::vec3(mSize), lastHitPoint + glm::vec3(mSize));
         hitMarker.Draw(view, projection, glm::vec4(1.0f, 0.9f, 0.15f, 1.0f));
     }
 }

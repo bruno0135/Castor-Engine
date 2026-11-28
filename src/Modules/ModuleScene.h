@@ -44,9 +44,9 @@ public:
     bool useOctree = true;       // Usar Octree para aceleración espacial / Frustum culling / Picking
     bool showOctree = false;     // Visualizar la estructura de nodos del Octree
     bool testRayTriangles = true;// Ray-Triangle preciso (true) vs Ray-AABB rápido (false)
-    bool showDebugRay = false;   // Visualizar el rayo de selección en el viewport
+    bool showDebugRay = true;    // Visualizar el rayo de selección en el viewport
     glm::vec4 octreeColor{0.0f, 0.85f, 0.95f, 1.0f}; // Cyan para Octree
-    glm::vec4 debugRayColor{1.0f, 0.2f, 0.2f, 1.0f}; // Rojo para Rayo de Picking
+    glm::vec4 debugRayColor{0.15f, 1.0f, 0.35f, 1.0f}; // Color para Rayo de Picking
 
     // Debug ray state and rendering
     const Ray& GetLastRay() const { return lastRay; }

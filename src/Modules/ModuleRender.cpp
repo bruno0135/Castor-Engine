@@ -9,6 +9,7 @@
 #include "Renderer/Texture.h"
 #include "Renderer/TextureLoader.h"
 #include "Renderer/AABB.h"
+#include "Renderer/DebugDraw.h"
 #include "Scene/ComponentMesh.h"
 #include "Scene/ComponentTexture.h"
 #include "Scene/ComponentTransform.h"
@@ -248,18 +249,31 @@ void ModuleRender::RenderScene() {
 
     // 5. Render Octree debug wireframe if enabled
     if (App->scene && App->scene->showOctree && App->scene->GetOctree()) {
-        App->scene->GetOctree()->Draw(currentViewMatrix, currentProjectionMatrix, App->scene->octreeColor);
+        DebugDraw::DrawOctree(App->scene->GetOctree(), DebugDraw::octreeDrawMode, DebugDraw::octreeColorByDepth, App->scene->octreeColor);
     }
 
     // 5b. Render Raycast Picking debug line if enabled
-    if (App->scene && App->scene->showDebugRay) {
+    if (App->scene && (App->scene->showDebugRay || DebugDraw::showRaycastLines)) {
         App->scene->DrawDebugRay(currentViewMatrix, currentProjectionMatrix);
     }
 
-    // 6. Render Frozen Frustum wireframe if active
+    // 6. Render Frustum culling wireframe edges (Frozen or Active)
     if (freezeFrustum && showFrozenFrustum && hasFrozenFrustum) {
-        frozenFrustum.DrawWireframe(currentViewMatrix, currentProjectionMatrix, glm::vec4(1.0f, 0.85f, 0.15f, 1.0f));
+        DebugDraw::DrawFrustum(frozenFrustum, DebugDraw::frustumColor);
+    } else if (DebugDraw::showFrustumCullingEdges && frustumCulling) {
+        DebugDraw::DrawFrustum(activeFrustum, DebugDraw::frustumColor);
     }
+
+    // 7. Render Selected GameObject AABB if enabled
+    if (DebugDraw::showSelectedAABB && App->GetSelectedGameObject()) {
+        AABB selAABB = App->GetSelectedGameObject()->GetGlobalAABB();
+        if (selAABB.IsValid()) {
+            DebugDraw::DrawBox(selAABB, DebugDraw::selectedAABBColor);
+        }
+    }
+
+    // 8. Render all buffered debug draw lines to the framebuffer
+    DebugDraw::Render(currentViewMatrix, currentProjectionMatrix);
 
     defaultShader->Unuse();
 
@@ -296,6 +310,7 @@ bool ModuleRender::CleanUp() {
     defaultShader.reset();
     framebuffer.reset();
     AABB::CleanUpGL();
+    DebugDraw::CleanUp();
 
     if (glContext) {
         SDL_GL_DestroyContext(glContext);

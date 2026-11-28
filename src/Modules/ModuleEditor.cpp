@@ -15,6 +15,7 @@
 #include "Scene/ComponentTexture.h"
 #include "Scene/CameraComponent.h"
 #include "Scene/Octree.h"
+#include "Renderer/DebugDraw.h"
 #include <functional>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_opengl3.h>
@@ -331,6 +332,41 @@ void ModuleEditor::RenderDockspace() {
             ImGui::EndMenu();
         }
 
+        if (ImGui::BeginMenu("Debug")) {
+            if (App && App->scene) {
+                if (ImGui::MenuItem("Visualizar Líneas de Raycast", nullptr, App->scene->showDebugRay)) {
+                    App->scene->showDebugRay = !App->scene->showDebugRay;
+                    DebugDraw::showRaycastLines = App->scene->showDebugRay;
+                }
+                if (ImGui::MenuItem("Visualizar Wireframe del Octree", nullptr, App->scene->showOctree)) {
+                    App->scene->showOctree = !App->scene->showOctree;
+                }
+            }
+            if (App && App->render) {
+                ImGui::Separator();
+                if (ImGui::MenuItem("Visualizar Aristas del Frustum Culling", nullptr, DebugDraw::showFrustumCullingEdges)) {
+                    DebugDraw::showFrustumCullingEdges = !DebugDraw::showFrustumCullingEdges;
+                }
+                if (ImGui::MenuItem("Congelar Frustum (Freeze Debug)", nullptr, App->render->freezeFrustum)) {
+                    App->render->freezeFrustum = !App->render->freezeFrustum;
+                }
+                if (ImGui::MenuItem("Colorear por Visibilidad (Frustum Culling)", nullptr, App->render->showCullingColors)) {
+                    App->render->showCullingColors = !App->render->showCullingColors;
+                }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Mostrar AABB del Objeto Seleccionado", nullptr, DebugDraw::showSelectedAABB)) {
+                    DebugDraw::showSelectedAABB = !DebugDraw::showSelectedAABB;
+                }
+                if (ImGui::MenuItem("Mostrar Todos los AABB Globales", nullptr, App->render->showAllAABBs)) {
+                    App->render->showAllAABBs = !App->render->showAllAABBs;
+                }
+                if (ImGui::MenuItem("Mostrar Todos los OBB Orientados", nullptr, App->render->showAllOBBs)) {
+                    App->render->showAllOBBs = !App->render->showAllOBBs;
+                }
+            }
+            ImGui::EndMenu();
+        }
+
         if (ImGui::BeginMenu("Camera")) {
             bool isFree = (App->render && App->render->IsUsingEditorCamera());
             if (ImGui::MenuItem("Free Camera (Editor)", nullptr, isFree)) {
@@ -508,6 +544,47 @@ void ModuleEditor::RenderViewportPanel() {
             }
         }
         ImGui::End();
+
+        // Overlay: Quick Debug Draw Toolbar (top-right of viewport)
+        ImVec2 debugOverlayPos = ImGui::GetWindowPos();
+        ImVec2 winSize = ImGui::GetWindowSize();
+        if (winSize.x > 400.0f) {
+            debugOverlayPos.x += winSize.x - 390.0f;
+            debugOverlayPos.y += 32.0f;
+            ImGui::SetNextWindowPos(debugOverlayPos);
+            ImGui::SetNextWindowBgAlpha(0.65f);
+            if (ImGui::Begin("##ViewportDebugOverlay", nullptr, overlayFlags)) {
+                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.2f, 1.0f), "Debug Draw:");
+                ImGui::SameLine();
+                if (App->scene) {
+                    bool ray = App->scene->showDebugRay;
+                    if (ImGui::SmallButton(ray ? "Ray: ON" : "Ray: OFF")) {
+                        App->scene->showDebugRay = !ray;
+                        DebugDraw::showRaycastLines = App->scene->showDebugRay;
+                    }
+                    ImGui::SameLine();
+                }
+                if (App->render) {
+                    bool fr = DebugDraw::showFrustumCullingEdges;
+                    if (ImGui::SmallButton(fr ? "Frustum: ON" : "Frustum: OFF")) {
+                        DebugDraw::showFrustumCullingEdges = !fr;
+                    }
+                    ImGui::SameLine();
+                    bool aabb = App->render->showAllAABBs || DebugDraw::showSelectedAABB;
+                    if (ImGui::SmallButton(aabb ? "AABB: ON" : "AABB: OFF")) {
+                        App->render->showAllAABBs = !App->render->showAllAABBs;
+                    }
+                    ImGui::SameLine();
+                }
+                if (App->scene) {
+                    bool oct = App->scene->showOctree;
+                    if (ImGui::SmallButton(oct ? "Octree: ON" : "Octree: OFF")) {
+                        App->scene->showOctree = !oct;
+                    }
+                }
+            }
+            ImGui::End();
+        }
     }
 
     ImGui::End();
@@ -1756,6 +1833,184 @@ void ModuleEditor::RenderConfigurationPanel() {
                         }
                     }
                 }
+                ImGui::EndTabItem();
+            }
+
+            // ================= PESTAÑA 6: DEBUG DRAW =================
+            if (ImGui::BeginTabItem("Debug Draw")) {
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.2f, 1.0f), "Visualización Gráfica para Depuración (Debug Draw)");
+                ImGui::Separator();
+
+                // ─── 1. RAYCAST (LÍNEAS Y PUNTOS DE IMPACTO) ───────────────────────────
+                if (ImGui::CollapsingHeader("1. Raycast (Líneas y Puntos de Impacto)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (App && App->scene) {
+                        bool rayVis = App->scene->showDebugRay;
+                        if (ImGui::Checkbox("Visualizar Línea de Raycast", &rayVis)) {
+                            App->scene->showDebugRay = rayVis;
+                            DebugDraw::showRaycastLines = rayVis;
+                        }
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetTooltip("Dibuja una línea 3D en el viewport representando el raycast del ratón.");
+                        }
+
+                        ImGui::Checkbox("Marcador en Punto de Impacto (Hit Point)", &DebugDraw::showHitPointMarker);
+                        ImGui::ColorEdit4("Color Raycast con Impacto (Hit)", &DebugDraw::rayHitColor.x, ImGuiColorEditFlags_NoInputs);
+                        ImGui::ColorEdit4("Color Raycast sin Impacto (Miss)", &DebugDraw::rayMissColor.x, ImGuiColorEditFlags_NoInputs);
+                        ImGui::SliderFloat("Longitud de Rayo sin Impacto", &DebugDraw::defaultRayLength, 10.0f, 200.0f, "%.1f m");
+                        ImGui::SliderFloat("Tamaño Marcador de Impacto", &DebugDraw::hitMarkerSize, 0.05f, 1.0f, "%.2f m");
+
+                        ImGui::Spacing();
+                        if (ImGui::Button("Lanzar Raycast de Prueba (Centro Pantalla)")) {
+                            Ray testRay;
+                            if (App->render && App->render->GetActiveCamera()) {
+                                testRay = App->render->GetActiveCamera()->CastRay(0.0f, 0.0f);
+                            } else if (App->camera) {
+                                testRay = App->camera->CastRayFromScreen(0.0f, 0.0f);
+                            }
+                            float hitDist = 0.0f;
+                            bool testTriangles = App->scene ? App->scene->testRayTriangles : true;
+                            GameObject* hitObj = App->scene ? App->scene->CastRay(testRay, hitDist, testTriangles) : nullptr;
+                            if (hitObj) {
+                                App->SetSelectedGameObject(hitObj);
+                                LOG("[DebugDraw] Test Raycast hit '%s' at distance %.2f m", hitObj->GetName().c_str(), hitDist);
+                            } else {
+                                LOG("[DebugDraw] Test Raycast did not hit any object");
+                            }
+                        }
+
+                        if (App->scene->HasLastRay()) {
+                            ImGui::Spacing();
+                            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Detalles del Último Raycast:");
+                            const Ray& r = App->scene->GetLastRay();
+                            ImGui::BulletText("Origen:    (%.2f, %.2f, %.2f)", r.origin.x, r.origin.y, r.origin.z);
+                            ImGui::BulletText("Dirección: (%.2f, %.2f, %.2f)", r.direction.x, r.direction.y, r.direction.z);
+                            if (App->scene->GetLastHitGameObject()) {
+                                ImGui::BulletText("Objeto:    %s", App->scene->GetLastHitGameObject()->GetName().c_str());
+                                ImGui::BulletText("Distancia: %.2f m", App->scene->GetLastHitDistance());
+                                const glm::vec3& hp = App->scene->GetLastHitPoint();
+                                ImGui::BulletText("Impacto:   (%.2f, %.2f, %.2f)", hp.x, hp.y, hp.z);
+                            } else {
+                                ImGui::BulletText("Resultado: Sin impacto (espacio libre)");
+                            }
+                        }
+                    }
+                }
+
+                ImGui::Spacing();
+
+                // ─── 2. FRUSTUM CULLING (ARISTAS DEL FRUSTUM) ──────────────────────────
+                if (ImGui::CollapsingHeader("2. Frustum Culling (Aristas del Frustum)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (App && App->render) {
+                        ImGui::Checkbox("Visualizar Aristas del Frustum de Culling", &DebugDraw::showFrustumCullingEdges);
+                        ImGui::ColorEdit4("Color Aristas del Frustum", &DebugDraw::frustumColor.x, ImGuiColorEditFlags_NoInputs);
+                        ImGui::Checkbox("Activar Frustum Culling", &App->render->frustumCulling);
+                        ImGui::Checkbox("Congelar Frustum (Freeze Debug)", &App->render->freezeFrustum);
+                        if (App->render->freezeFrustum) {
+                            ImGui::Indent();
+                            ImGui::Checkbox("Mostrar Frustum Congelado", &App->render->showFrozenFrustum);
+                            ImGui::Unindent();
+                        }
+                        ImGui::Checkbox("Colorear AABBs por Visibilidad (Verde = Visible, Rojo = Culled)", &App->render->showCullingColors);
+
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "Métricas de Descarte (Culling Stats):");
+                        ImGui::BulletText("Mallas Totales:      %d", App->render->totalMeshes);
+                        ImGui::BulletText("Mallas Renderizadas: %d", App->render->renderedMeshes);
+                        ImGui::BulletText("Mallas Descartadas:  %d", App->render->culledMeshes);
+                        float frac = (App->render->totalMeshes > 0) ? (static_cast<float>(App->render->culledMeshes) / static_cast<float>(App->render->totalMeshes)) : 0.0f;
+                        char overlayBuf[32];
+                        snprintf(overlayBuf, sizeof(overlayBuf), "%.1f%% Descarte", App->render->cullingPercentage);
+                        ImGui::ProgressBar(frac, ImVec2(0.0f, 0.0f), overlayBuf);
+                    }
+                }
+
+                ImGui::Spacing();
+
+                // ─── 3. CAJAS AABB Y OBB (BOUNDING BOXES) ──────────────────────────────
+                if (ImGui::CollapsingHeader("3. Cajas AABB y OBB (Bounding Boxes)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    ImGui::Checkbox("Mostrar AABB del Objeto Seleccionado", &DebugDraw::showSelectedAABB);
+                    ImGui::ColorEdit4("Color AABB Seleccionado", &DebugDraw::selectedAABBColor.x, ImGuiColorEditFlags_NoInputs);
+
+                    if (App && App->render) {
+                        ImGui::Checkbox("Mostrar Todos los AABB Globales de la Escena", &App->render->showAllAABBs);
+                        ImGui::Checkbox("Mostrar Todos los OBB Orientados de la Escena", &App->render->showAllOBBs);
+                    }
+
+                    GameObject* selGO = App ? App->GetSelectedGameObject() : nullptr;
+                    if (selGO) {
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "AABB del Objeto Seleccionado ('%s'):", selGO->GetName().c_str());
+                        AABB globalBox = selGO->GetGlobalAABB();
+                        if (globalBox.IsValid()) {
+                            ImGui::BulletText("Min:    (%.2f, %.2f, %.2f)", globalBox.minPoint.x, globalBox.minPoint.y, globalBox.minPoint.z);
+                            ImGui::BulletText("Max:    (%.2f, %.2f, %.2f)", globalBox.maxPoint.x, globalBox.maxPoint.y, globalBox.maxPoint.z);
+                            glm::vec3 sz = globalBox.GetSize();
+                            glm::vec3 ct = globalBox.GetCenter();
+                            ImGui::BulletText("Tamaño: (%.2f, %.2f, %.2f)", sz.x, sz.y, sz.z);
+                            ImGui::BulletText("Centro: (%.2f, %.2f, %.2f)", ct.x, ct.y, ct.z);
+                        } else {
+                            ImGui::TextDisabled("  (Sin malla activa o límites válidos)");
+                        }
+                    }
+                }
+
+                ImGui::Spacing();
+
+                // ─── 4. WIREFRAME DE LOS NODOS DEL OCTREE ───────────────────────────────
+                if (ImGui::CollapsingHeader("4. Wireframe de los Nodos del Octree", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (App && App->scene) {
+                        ImGui::Checkbox("Mostrar Wireframe del Octree", &App->scene->showOctree);
+                        ImGui::Checkbox("Colorear Nodos por Nivel de Profundidad (Depth Colors)", &DebugDraw::octreeColorByDepth);
+
+                        if (DebugDraw::octreeColorByDepth) {
+                            ImGui::TextDisabled("Leyenda de Niveles:");
+                            ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.25f, 1.0f), "[Nivel 0: Rojo]");
+                            ImGui::SameLine();
+                            ImGui::TextColored(ImVec4(1.0f, 0.60f, 0.10f, 1.0f), "[N1: Naranja]");
+                            ImGui::SameLine();
+                            ImGui::TextColored(ImVec4(1.0f, 0.90f, 0.15f, 1.0f), "[N2: Amarillo]");
+                            ImGui::SameLine();
+                            ImGui::TextColored(ImVec4(0.20f, 1.0f, 0.35f, 1.0f), "[N3: Verde]");
+                            ImGui::SameLine();
+                            ImGui::TextColored(ImVec4(0.10f, 0.85f, 1.0f, 1.0f), "[N4: Cyan]");
+                            ImGui::SameLine();
+                            ImGui::TextColored(ImVec4(0.35f, 0.50f, 1.0f, 1.0f), "[N5: Azul]");
+                            ImGui::SameLine();
+                            ImGui::TextColored(ImVec4(0.90f, 0.30f, 0.90f, 1.0f), "[N6+: Magenta]");
+                        } else {
+                            ImGui::ColorEdit4("Color Wireframe Uniforme", &App->scene->octreeColor.x, ImGuiColorEditFlags_NoInputs);
+                        }
+
+                        ImGui::Spacing();
+                        ImGui::Text("Modo de Dibujo:");
+                        int drawModeInt = static_cast<int>(DebugDraw::octreeDrawMode);
+                        ImGui::RadioButton("Todos los Nodos", &drawModeInt, 0);
+                        ImGui::SameLine();
+                        ImGui::RadioButton("Solo con Objetos", &drawModeInt, 1);
+                        ImGui::SameLine();
+                        ImGui::RadioButton("Solo Nodos Hoja", &drawModeInt, 2);
+                        DebugDraw::octreeDrawMode = static_cast<OctreeDrawMode>(drawModeInt);
+
+                        Octree* oct = App->scene->GetOctree();
+                        if (oct) {
+                            ImGui::Spacing();
+                            if (ImGui::Button("Reconstruir Octree (Rebuild)")) {
+                                App->scene->RebuildOctree();
+                            }
+                            ImGui::BulletText("Nodos Totales:                %zu", oct->GetNodeCount());
+                            ImGui::BulletText("Objetos Almacenados:          %zu", oct->GetObjectCount());
+                            ImGui::BulletText("Profundidad Máxima Alcanzada: %d / %d", oct->GetMaxDepthReached(), oct->GetMaxDepth());
+
+                            const AABB& rootB = oct->GetBounds();
+                            if (rootB.IsValid()) {
+                                glm::vec3 rSize = rootB.GetSize();
+                                ImGui::BulletText("Límites Raíz (Size): (%.2f, %.2f, %.2f)", rSize.x, rSize.y, rSize.z);
+                            }
+                        }
+                    }
+                }
+
                 ImGui::EndTabItem();
             }
 
