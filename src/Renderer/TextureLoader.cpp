@@ -1,7 +1,9 @@
 #include "TextureLoader.h"
+#include "Resources/TextureImporter.h"
 #include "Core/Globals.h"
 #include <IL/il.h>
 #include <IL/ilu.h>
+#include <algorithm>
 #include <filesystem>
 #include <vector>
 
@@ -9,7 +11,7 @@ bool TextureLoader::initialized = false;
 std::string TextureLoader::devilVersion = "Unknown";
 std::shared_ptr<Texture> TextureLoader::checkerboardTexture = nullptr;
 
-bool TextureLoader::Init() {
+bool TextureLoader::InitDevIL() {
     if (initialized) {
         return true;
     }
@@ -33,12 +35,21 @@ bool TextureLoader::Init() {
     devilVersion = std::format("{}.{}.{}", ver / 100, (ver % 100) / 10, ver % 10);
     LOG("[DevIL] Developer's Image Library initialized (Version: {})", devilVersion);
     LOG("[DevIL] Origin orientation set to IL_ORIGIN_LOWER_LEFT (OpenGL standard)");
+    LOG("=====================================================================");
+
+    initialized = true;
+    return true;
+}
+
+bool TextureLoader::Init() {
+    if (!InitDevIL()) {
+        return false;
+    }
 
     // Pre-generate the procedural checkerboard texture so it is immediately available
-    CreateCheckerboardTexture(128, 128, 16);
-
-    LOG("=====================================================================");
-    initialized = true;
+    if (!checkerboardTexture || !checkerboardTexture->IsValid()) {
+        CreateCheckerboardTexture(128, 128, 16);
+    }
     return true;
 }
 
@@ -52,6 +63,12 @@ void TextureLoader::CleanUp() {
 }
 
 std::shared_ptr<Texture> TextureLoader::LoadTexture(const std::string& filePath) {
+    std::string extCheck = std::filesystem::path(filePath).extension().string();
+    std::transform(extCheck.begin(), extCheck.end(), extCheck.begin(), ::tolower);
+    if (extCheck == ".ctex") {
+        return Castor::TextureImporter::Load(filePath);
+    }
+
     if (!initialized) {
         if (!Init()) {
             return nullptr;

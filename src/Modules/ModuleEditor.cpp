@@ -16,6 +16,8 @@
 #include "Scene/CameraComponent.h"
 #include "Scene/Octree.h"
 #include "Renderer/DebugDraw.h"
+#include "Resources/MeshImporter.h"
+#include "Resources/TextureImporter.h"
 #include <functional>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_opengl3.h>
@@ -977,6 +979,15 @@ void ModuleEditor::RenderInspectorPanel() {
             if (meshComp->showVertexNormals || meshComp->showFaceNormals) {
                 ImGui::SliderFloat("Longitud Normales", &meshComp->normalLineLength, 0.01f, 1.0f, "%.2f");
             }
+
+            if (meshComp->GetMesh()) {
+                ImGui::Spacing();
+                if (ImGui::Button("Exportar a Binario (.cmesh)")) {
+                    std::string meshFile = meshComp->GetMeshName().empty() ? selected->GetName() : meshComp->GetMeshName();
+                    std::string outPath = std::format("Library/Meshes/{}.cmesh", meshFile);
+                    Castor::MeshImporter::Save(*meshComp->GetMesh(), outPath);
+                }
+            }
         }
     } else {
         // Fallback for parent GameObjects that contain mesh children
@@ -1088,6 +1099,18 @@ void ModuleEditor::RenderInspectorPanel() {
                 }
                 ImGui::Image((ImTextureID)(intptr_t)texId, thumbSize, ImVec2(0, 1), ImVec2(1, 0),
                              ImVec4(1, 1, 1, 1), ImVec4(0.35f, 0.75f, 1.0f, 0.6f));
+            }
+
+            if (!path.empty() && std::filesystem::exists(path)) {
+                ImGui::Spacing();
+                std::string stem = std::filesystem::path(path).stem().string();
+                if (ImGui::Button("Exportar Binario (.ctex)")) {
+                    Castor::TextureImporter::ExportFromFile(path, std::format("Library/Textures/{}.ctex", stem));
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Exportar DDS (.dds)")) {
+                    Castor::TextureImporter::ExportToDDS(path, std::format("Library/Textures/{}.dds", stem));
+                }
             }
         }
     } else {

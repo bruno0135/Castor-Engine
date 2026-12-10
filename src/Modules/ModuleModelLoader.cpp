@@ -7,6 +7,9 @@
 #include "Scene/ComponentTransform.h"
 #include "Scene/ComponentMesh.h"
 #include "Scene/ComponentTexture.h"
+#include "Resources/MeshImporter.h"
+#include "Resources/ModelImporter.h"
+#include <algorithm>
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
@@ -50,13 +53,56 @@ bool ModuleModelLoader::Init() {
 bool ModuleModelLoader::LoadModel(const std::string& filePath) {
     auto startTime = std::chrono::high_resolution_clock::now();
 
-    LOG("----------------------------------------------------------------");
-    LOG("[Assimp] Importing 3D Model: '{}'...", filePath);
-
     if (!std::filesystem::exists(filePath)) {
-        LOG("[Assimp Error] File does not exist: '{}'", filePath);
+        LOG("[ModelLoader Error] File does not exist: '{}'", filePath);
         return false;
     }
+
+    std::string ext = std::filesystem::path(filePath).extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+
+    // Custom Binary Model (.cmodel) - zero Assimp/DevIL dependency at runtime
+    if (ext == ".cmodel") {
+        auto model = Castor::ModelImporter::Load(filePath, true);
+        if (!model) return false;
+        currentModel = model;
+        loadedModels.push_back(model);
+        return true;
+    }
+
+    // Custom Binary Mesh (.cmesh) - zero Assimp dependency at runtime
+    if (ext == ".cmesh") {
+        auto mesh = Castor::MeshImporter::Load(filePath);
+        if (!mesh) return false;
+
+        auto model = std::make_shared<LoadedModel>();
+        std::filesystem::path p(filePath);
+        model->name = mesh->GetName().empty() ? p.stem().string() : mesh->GetName();
+        model->filePath = filePath;
+        model->directory = p.parent_path().string();
+        model->meshes.push_back(mesh);
+        model->totalVertices = mesh->GetVertexCount();
+        model->totalIndices = mesh->GetIndexCount();
+        model->totalFaces = mesh->GetFaceCount();
+
+        if (App && App->GetRootGameObject()) {
+            GameObject* meshGO = App->GetRootGameObject()->CreateChild(model->name);
+            meshGO->AddComponent<ComponentMesh>(mesh);
+            meshGO->AddComponent<ComponentTexture>();
+            model->modelGameObject = meshGO;
+            App->SetSelectedGameObject(meshGO);
+            if (App->scene) {
+                App->scene->RebuildOctree();
+            }
+        }
+
+        currentModel = model;
+        loadedModels.push_back(model);
+        return true;
+    }
+
+    LOG("----------------------------------------------------------------");
+    LOG("[Assimp] Importing 3D Model: '{}'...", filePath);
 
     Assimp::Importer importer;
 
@@ -268,61 +314,16 @@ void ModuleModelLoader::ProcessNode(const aiNode* node, const aiScene* scene, Mo
 }
 
 std::shared_ptr<Mesh> ModuleModelLoader::ProcessMesh(const aiMesh* mesh, const aiScene* scene, size_t meshIndex) {
-    if (!mesh) return nullptr;
-
-    std::vector<Vertex> vertices;
-    std::vector<unsigned int> indices;
-
-    vertices.reserve(mesh->mNumVertices);
-
-    for (unsigned int i = 0; i < mesh->mNumVertices; ++i) {
-        Vertex vertex;
-
-        // Position
-        vertex.position = glm::vec3(mesh->mVertices[i].x, mesh->mVertices[i].y, mesh->mVertices[i].z);
-
-        // Normal
-        if (mesh->HasNormals()) {
-            vertex.normal = glm::vec3(mesh->mNormals[i].x, mesh->mNormals[i].y, mesh->mNormals[i].z);
-        } else {
-            vertex.normal = glm::vec3(0.0f, 1.0f, 0.0f);
-        }
-
-        // Texture coordinates (Channel 0)
-        if (mesh->HasTextureCoords(0)) {
-            vertex.texCoords = glm::vec2(mesh->mTextureCoords[0][i].x, mesh->mTextureCoords[0][i].y);
-        } else {
-            vertex.texCoords = glm::vec2(0.0f, 0.0f);
-        }
-
-        // Vertex color (Channel 0 if present, otherwise default to white)
-        if (mesh->HasVertexColors(0)) {
-            vertex.color = glm::vec3(mesh->mColors[0][i].r, mesh->mColors[0][i].g, mesh->mColors[0][i].b);
-        } else {
-            vertex.color = glm::vec3(1.0f, 1.0f, 1.0f);
-        }
-
-        vertices.push_back(vertex);
-    }
-
-    // Indices from faces
-    for (unsigned int f = 0; f < mesh->mNumFaces; ++f) {
-        const aiFace& face = mesh->mFaces[f];
-        for (unsigned int j = 0; j < face.mNumIndices; ++j) {
-            indices.push_back(face.mIndices[j]);
-        }
-    }
-
-    auto createdMesh = std::make_shared<Mesh>(vertices, indices);
-    std::string meshName = mesh->mName.length > 0 ? mesh->mName.C_Str() : std::format("Mesh_{}", meshIndex);
-    createdMesh->SetName(meshName);
+    (void)scene;
+    auto createdMesh = Castor::MeshImporter::ImportFromAssimp(mesh, meshIndex);
+    if (!createdMesh) return nullptr;
 
     LOG("    [Mesh #{}] '{}': {} vertices, {} faces, {} indices (Normals: {}, UVs: {})",
         meshIndex,
-        meshName,
+        createdMesh->GetName(),
         mesh->mNumVertices,
         mesh->mNumFaces,
-        indices.size(),
+        createdMesh->GetIndexCount(),
         mesh->HasNormals() ? "Yes" : "No",
         mesh->HasTextureCoords(0) ? "Yes" : "No");
 

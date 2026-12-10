@@ -9,6 +9,9 @@ public:
     // Initialize DevIL and set OpenGL coordinate origin
     static bool Init();
 
+    // Initialize DevIL library only (without requiring an active OpenGL context)
+    static bool InitDevIL();
+
     // Clean up cached textures and shut down DevIL
     static void CleanUp();
 

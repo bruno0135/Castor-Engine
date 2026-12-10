@@ -79,12 +79,12 @@ UpdateStatus ModuleInput::PreUpdate() {
                 std::string ext = p.extension().string();
                 std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
 
-                if (ext == ".fbx" || ext == ".obj" || ext == ".dae" || ext == ".blend" || ext == ".3ds" || ext == ".ply" || ext == ".stl" || ext == ".gltf" || ext == ".glb") {
+                if (ext == ".cmodel" || ext == ".cmesh" || ext == ".fbx" || ext == ".obj" || ext == ".dae" || ext == ".blend" || ext == ".3ds" || ext == ".ply" || ext == ".stl" || ext == ".gltf" || ext == ".glb") {
                     LOG("[Drag & Drop] Detected 3D model file ('{}'). Importing via Assimp...", ext);
                     if (App->modelLoader) {
                         App->modelLoader->LoadModel(filePath);
                     }
-                } else if (ext == ".png" || ext == ".dds" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp") {
+                } else if (ext == ".ctex" || ext == ".png" || ext == ".dds" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp") {
                     LOG("[Drag & Drop] Detected texture file: '{}'", filePath);
                     auto tex = TextureLoader::LoadTexture(filePath);
                     if (tex) {
