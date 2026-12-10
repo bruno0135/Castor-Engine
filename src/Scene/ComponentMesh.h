@@ -4,6 +4,8 @@
 #include "Renderer/Mesh.h"
 #include "Renderer/NormalVisualizer.h"
 #include "Renderer/AABB.h"
+#include "Resources/UUID.h"
+#include "Resources/ResourceMesh.h"
 #include <glad/glad.h>
 #include <glm/glm.hpp>
 #include <array>
@@ -15,6 +17,7 @@ class ComponentMesh : public Component {
 public:
     ComponentMesh(GameObject* owner);
     ComponentMesh(GameObject* owner, std::shared_ptr<Mesh> mesh);
+    ComponentMesh(GameObject* owner, std::shared_ptr<Castor::ResourceMesh> resourceMesh);
     ComponentMesh(GameObject* owner, GLuint vao, GLuint vbo, GLuint ebo,
                   unsigned int numVertices, unsigned int numIndices, unsigned int numFaces);
     ~ComponentMesh() override;
@@ -45,6 +48,9 @@ public:
 
     // --- Mesh & Buffer Assignment ---
     void SetMesh(std::shared_ptr<Mesh> mesh);
+    void SetResource(std::shared_ptr<Castor::ResourceMesh> resMesh);
+    std::shared_ptr<Castor::ResourceMesh> GetResource() const { return resourceMesh; }
+    Castor::UID GetResourceUID() const { return resourceUID; }
     Mesh* GetMesh() const { return mesh.get(); }
     std::shared_ptr<Mesh> GetMeshShared() const { return mesh; }
     bool HasMesh() const { return mesh != nullptr || vao != 0; }
@@ -81,7 +87,12 @@ public:
 
 private:
     void ResetBuffers();
+    void ResetGPUBuffers();
+    void ReleaseCurrentResource();
+    void AssignMeshInternal(std::shared_ptr<Mesh> newMesh);
 
+    std::shared_ptr<Castor::ResourceMesh> resourceMesh;
+    Castor::UID resourceUID = Castor::INVALID_UID;
     std::shared_ptr<Mesh> mesh;
     std::string meshName{"Mesh"};
     AABB localAABB;

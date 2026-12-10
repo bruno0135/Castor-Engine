@@ -2,6 +2,7 @@
 #include "Core/Application.h"
 #include "Modules/ModuleRender.h"
 #include "Modules/ModuleScene.h"
+#include "Modules/ModuleResources.h"
 #include "Renderer/TextureLoader.h"
 #include "Scene/GameObject.h"
 #include "Scene/ComponentTransform.h"
@@ -72,7 +73,10 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
 
     // Custom Binary Mesh (.cmesh) - zero Assimp dependency at runtime
     if (ext == ".cmesh") {
-        auto mesh = Castor::MeshImporter::Load(filePath);
+        std::shared_ptr<Castor::ResourceMesh> resMesh = (App && App->resources)
+            ? App->resources->GetOrLoadMesh(filePath)
+            : nullptr;
+        std::shared_ptr<Mesh> mesh = resMesh ? resMesh->GetMesh() : Castor::MeshImporter::Load(filePath);
         if (!mesh) return false;
 
         auto model = std::make_shared<LoadedModel>();
@@ -87,7 +91,11 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
 
         if (App && App->GetRootGameObject()) {
             GameObject* meshGO = App->GetRootGameObject()->CreateChild(model->name);
-            meshGO->AddComponent<ComponentMesh>(mesh);
+            if (resMesh) {
+                meshGO->AddComponent<ComponentMesh>(resMesh);
+            } else {
+                meshGO->AddComponent<ComponentMesh>(mesh);
+            }
             meshGO->AddComponent<ComponentTexture>();
             model->modelGameObject = meshGO;
             App->SetSelectedGameObject(meshGO);
@@ -132,10 +140,32 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
     LOG("[Assimp] File structure: {} meshes, {} materials, {} textures, {} animations",
         scene->mNumMeshes, scene->mNumMaterials, scene->mNumTextures, scene->mNumAnimations);
 
-    // 1. Process all meshes in the scene
+    // 1. Process all meshes in the scene (deduplicated via ModuleResources when available)
     model->meshes.resize(scene->mNumMeshes);
+    std::vector<std::shared_ptr<Castor::ResourceMesh>> meshResources(scene->mNumMeshes);
     for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
-        model->meshes[i] = ProcessMesh(scene->mMeshes[i], scene, i);
+        std::string meshKey = std::format("{}#Mesh_{}", filePath, i);
+        if (App && App->resources) {
+            Castor::UID existingUID = App->resources->FindUIDByPath(meshKey);
+            if (existingUID != Castor::INVALID_UID) {
+                auto existingRes = App->resources->GetMeshResource(existingUID);
+                if (existingRes) {
+                    if (!existingRes->IsLoadedInMemory()) {
+                        existingRes->SetMesh(ProcessMesh(scene->mMeshes[i], scene, i));
+                    }
+                    meshResources[i] = existingRes;
+                    model->meshes[i] = existingRes->GetMesh();
+                }
+            }
+        }
+
+        if (!model->meshes[i]) {
+            model->meshes[i] = ProcessMesh(scene->mMeshes[i], scene, i);
+            if (model->meshes[i] && App && App->resources) {
+                meshResources[i] = App->resources->GetOrRegisterMesh(meshKey, model->meshes[i]);
+            }
+        }
+
         if (model->meshes[i]) {
             model->totalVertices += model->meshes[i]->GetVertexCount();
             model->totalIndices  += model->meshes[i]->GetIndexCount();
@@ -147,7 +177,8 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
     LOG("[Assimp] Traversing scene node hierarchy...");
     ProcessNode(scene->mRootNode, scene, model->rootNode, *model, 0);
 
-    // 3. Auto-detect and load diffuse texture for model if available directly from material path
+    // 3. Auto-detect and load diffuse texture for model via ResourceManager (deduplicated)
+    std::shared_ptr<Castor::ResourceTexture> modelTextureRes = nullptr;
     std::shared_ptr<Texture> modelTexture = nullptr;
 
     for (unsigned int m = 0; m < scene->mNumMaterials; ++m) {
@@ -159,7 +190,14 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
                 fullPath = std::filesystem::path(model->directory) / tp.filename();
             }
             if (std::filesystem::exists(fullPath)) {
-                modelTexture = TextureLoader::LoadTexture(fullPath.string());
+                if (App && App->resources) {
+                    modelTextureRes = App->resources->GetOrLoadTexture(fullPath.string());
+                    if (modelTextureRes) {
+                        modelTexture = modelTextureRes->GetTexture();
+                    }
+                } else {
+                    modelTexture = TextureLoader::LoadTexture(fullPath.string());
+                }
                 if (modelTexture) {
                     LOG("[Assimp] Loaded diffuse texture from material: '{}'", fullPath.string());
                     break;
@@ -192,8 +230,17 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
             GameObject* meshGO = modelGO->CreateChild(meshName);
 
             // 3 componentes requeridos: Transform (creado por GameObject), Mesh, Texture
-            meshGO->AddComponent<ComponentMesh>(mesh);
-            meshGO->AddComponent<ComponentTexture>(model->diffuseTexture);
+            if (meshResources[i]) {
+                meshGO->AddComponent<ComponentMesh>(meshResources[i]);
+            } else {
+                meshGO->AddComponent<ComponentMesh>(mesh);
+            }
+
+            if (modelTextureRes) {
+                meshGO->AddComponent<ComponentTexture>(modelTextureRes);
+            } else {
+                meshGO->AddComponent<ComponentTexture>(model->diffuseTexture);
+            }
         }
 
         if (!App->GetSelectedGameObject()) {

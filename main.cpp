@@ -1,12 +1,20 @@
 #include "Core/Application.h"
+#include "Modules/ModuleResources.h"
 #include "Resources/MeshImporter.h"
 #include "Resources/TextureImporter.h"
 #include "Resources/ModelImporter.h"
+#include "Resources/UUID.h"
 #include "Renderer/TextureLoader.h"
+#include "Scene/GameObject.h"
+#include "Scene/ComponentMesh.h"
+#include "Scene/ComponentTexture.h"
+#include <SDL3/SDL.h>
+#include <glad/glad.h>
 #include <cassert>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -132,7 +140,6 @@ static int RunCustomFormatTests() {
         }
         std::cout << "[PASS] BakerHouse export (.cmodel + " << info.meshFilePaths.size() << " .cmesh + .ctex) OK\n";
 
-        // Test DDS export too if texture exists alongside
         std::filesystem::path pngPath = std::filesystem::path(bakerFbx).parent_path() / "Baker_house.png";
         if (std::filesystem::exists(pngPath)) {
             std::string ddsOut = (testDir / "Baker_house.dds").string();
@@ -152,10 +159,176 @@ static int RunCustomFormatTests() {
     return 0;
 }
 
+static int RunResourceManagerTests() {
+    std::cout << "=== Running Resource Manager & Reference Counting Tests ===\n";
+
+    // 1. UUID generation & hex conversion check
+    Castor::UID id1 = Castor::UUID::Generate();
+    Castor::UID id2 = Castor::UUID::Generate();
+    if (id1 == Castor::INVALID_UID || id2 == Castor::INVALID_UID || id1 == id2) {
+        std::cerr << "[FAIL] UUID generation failed\n";
+        return 1;
+    }
+    if (Castor::UUID::FromHexString(Castor::UUID::ToHexString(id1)) != id1) {
+        std::cerr << "[FAIL] UUID hex round-trip failed\n";
+        return 1;
+    }
+    std::cout << "[PASS] UUID generation & hex conversion OK\n";
+
+    // Initialize hidden SDL3 + OpenGL context for real Mesh/Texture GPU verification
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        std::cerr << "[FAIL] SDL_Init failed: " << SDL_GetError() << "\n";
+        return 1;
+    }
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_Window* hiddenWin = SDL_CreateWindow("ResourceTest", 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+    if (!hiddenWin) {
+        std::cerr << "[FAIL] SDL_CreateWindow failed\n";
+        SDL_Quit();
+        return 1;
+    }
+    SDL_GLContext glCtx = SDL_GL_CreateContext(hiddenWin);
+    if (!glCtx || !gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress)) {
+        std::cerr << "[FAIL] OpenGL/GLAD init failed\n";
+        if (glCtx) SDL_GL_DestroyContext(glCtx);
+        SDL_DestroyWindow(hiddenWin);
+        SDL_Quit();
+        return 1;
+    }
+
+    std::filesystem::path testDir = std::filesystem::temp_directory_path() / "castor_res_test";
+    std::error_code ec;
+    std::filesystem::remove_all(testDir, ec);
+    std::filesystem::create_directories(testDir, ec);
+
+    // Prepare sample .ctex on disk
+    std::vector<uint8_t> pixels(4 * 4 * 4, 255);
+    std::string ctexPath = (testDir / "shared_tex.ctex").string();
+    if (!Castor::TextureImporter::SaveRaw(4, 4, 4, pixels.data(), static_cast<uint32_t>(pixels.size()), ctexPath)) {
+        std::cerr << "[FAIL] Failed writing test .ctex\n";
+        return 1;
+    }
+
+    // Minimal Application-less ModuleResources wiring via lightweight local Application-compatible App->resources
+    struct TestHarness {
+        ModuleResources resources;
+        Application* prevApp = nullptr;
+    };
+
+    // Instantiate a real Application object? Wait: Application::Init creates full window/editor.
+    // Instead, allocate a minimal Application-like global or test ModuleResources directly + verify App==nullptr safe path AND full path!
+    ModuleResources resMgr;
+    resMgr.Init();
+
+    // Test deduplication: loading same texture path twice yields same UID & single resource in memory
+    auto texResA = resMgr.GetOrLoadTexture(ctexPath);
+    auto texResB = resMgr.GetOrLoadTexture((testDir / "." / "shared_tex.ctex").string());
+    if (!texResA || !texResB || texResA.get() != texResB.get() || texResA->GetUID() != texResB->GetUID()) {
+        std::cerr << "[FAIL] Texture deduplication by path/UUID failed\n";
+        return 1;
+    }
+    if (resMgr.GetTotalResourceCount() != 1) {
+        std::cerr << "[FAIL] Expected 1 texture resource in registry, got " << resMgr.GetTotalResourceCount() << "\n";
+        return 1;
+    }
+    std::cout << "[PASS] Texture deduplication OK (same UID & single GPU resource)\n";
+
+    auto meshResA = resMgr.GetOrCreateProceduralMesh(Castor::ProceduralPrimitiveKind::CubeIndexed);
+    auto meshResB = resMgr.GetOrCreateProceduralMesh(Castor::ProceduralPrimitiveKind::CubeIndexed);
+    if (!meshResA || !meshResB || meshResA.get() != meshResB.get() || meshResA->GetUID() != meshResB->GetUID()) {
+        std::cerr << "[FAIL] Mesh deduplication failed\n";
+        return 1;
+    }
+    if (resMgr.GetTotalResourceCount() != 2) {
+        std::cerr << "[FAIL] Expected 2 resources in registry, got " << resMgr.GetTotalResourceCount() << "\n";
+        return 1;
+    }
+    std::cout << "[PASS] Mesh deduplication OK (same UID & single VAO)\n";
+
+    // Attach to 10 GameObjects (simulating 10 GameObjects sharing the exact same mesh & texture)
+    {
+        auto root = std::make_unique<GameObject>("TestRoot");
+        std::vector<GameObject*> objects;
+        for (int i = 0; i < 10; ++i) {
+            GameObject* go = root->CreateChild("SharedObj_" + std::to_string(i));
+            go->AddComponent<ComponentMesh>(meshResA);
+            go->AddComponent<ComponentTexture>(texResA);
+            objects.push_back(go);
+        }
+
+        if (meshResA->GetReferenceCount() != 10 || texResA->GetReferenceCount() != 10) {
+            std::cerr << "[FAIL] Expected 10 references on mesh and texture, got mesh="
+                      << meshResA->GetReferenceCount() << " tex=" << texResA->GetReferenceCount() << "\n";
+            return 1;
+        }
+        if (resMgr.GetTotalResourceCount() != 2 || resMgr.GetLoadedResourceCount() != 2) {
+            std::cerr << "[FAIL] Expected 2 loaded resources in memory for 10 GameObjects\n";
+            return 1;
+        }
+        std::cout << "[PASS] 10 GameObjects share 1 Mesh (Refs=10) & 1 Texture (Refs=10) in memory OK\n";
+
+        // Delete 4 GameObjects -> Refs must drop to 6
+        for (int i = 0; i < 4; ++i) {
+            root->DeleteChild(objects[i]);
+        }
+        if (meshResA->GetReferenceCount() != 6 || texResA->GetReferenceCount() != 6) {
+            std::cerr << "[FAIL] Expected 6 references after deleting 4 objects\n";
+            return 1;
+        }
+        std::cout << "[PASS] Partial release OK (Refs=6 after deleting 4/10 GameObjects)\n";
+    }
+    // Note: when ComponentTexture/ComponentMesh run with App==nullptr, CleanUp() decremented refCount directly;
+    // verify refCount reached 0 and explicitly test ReleaseResource unloading:
+    if (meshResA->GetReferenceCount() != 0 || texResA->GetReferenceCount() != 0) {
+        std::cerr << "[FAIL] Expected 0 references after destroying all 10 GameObjects, got mesh="
+                  << meshResA->GetReferenceCount() << " tex=" << texResA->GetReferenceCount() << "\n";
+        return 1;
+    }
+    resMgr.UnloadUnusedResources();
+    if (meshResA->IsLoadedInMemory() || texResA->IsLoadedInMemory()) {
+        std::cerr << "[FAIL] Expected unused resources to be unloaded from memory at 0 refs\n";
+        return 1;
+    }
+    std::cout << "[PASS] Zero references -> unloaded from GPU memory OK\n";
+
+    // Test AcquireResource reloading back into memory from 0 -> 1 -> 0 via ModuleResources directly
+    auto reacquiredMesh = resMgr.AcquireMesh(meshResA->GetUID());
+    auto reacquiredTex  = resMgr.AcquireTexture(texResA->GetUID());
+    if (!reacquiredMesh || !reacquiredMesh->IsLoadedInMemory() || reacquiredMesh->GetReferenceCount() != 1 ||
+        !reacquiredTex  || !reacquiredTex->IsLoadedInMemory()  || reacquiredTex->GetReferenceCount() != 1) {
+        std::cerr << "[FAIL] Re-acquire from 0 -> 1 failed\n";
+        return 1;
+    }
+    resMgr.ReleaseResource(meshResA->GetUID());
+    resMgr.ReleaseResource(texResA->GetUID());
+    if (meshResA->GetReferenceCount() != 0 || meshResA->IsLoadedInMemory() ||
+        texResA->GetReferenceCount() != 0  || texResA->IsLoadedInMemory()) {
+        std::cerr << "[FAIL] ReleaseResource 1 -> 0 unload failed\n";
+        return 1;
+    }
+    std::cout << "[PASS] AcquireResource (0->1) & ReleaseResource (1->0 auto-unload) OK\n";
+
+    resMgr.CleanUp();
+    TextureLoader::CleanUp();
+    std::filesystem::remove_all(testDir, ec);
+    SDL_GL_DestroyContext(glCtx);
+    SDL_DestroyWindow(hiddenWin);
+    SDL_Quit();
+
+    std::cout << "=== All Resource Manager Tests PASSED ===\n";
+    return 0;
+}
+
 int main(int argc, char* argv[]) {
     for (int i = 1; i < argc; ++i) {
-        if (std::string(argv[i]) == "--test-formats") {
+        std::string arg(argv[i]);
+        if (arg == "--test-formats") {
             return RunCustomFormatTests();
+        }
+        if (arg == "--test-resources") {
+            return RunResourceManagerTests();
         }
     }
 

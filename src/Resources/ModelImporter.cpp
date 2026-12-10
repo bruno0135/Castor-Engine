@@ -4,6 +4,7 @@
 #include "Modules/ModuleModelLoader.h"
 #include "Modules/ModuleRender.h"
 #include "Modules/ModuleScene.h"
+#include "Modules/ModuleResources.h"
 #include "Core/Application.h"
 #include "Core/Globals.h"
 #include "Scene/GameObject.h"
@@ -339,28 +340,40 @@ namespace Castor {
 
         // Load referenced .cmesh binaries (zero Assimp)
         model->meshes.reserve(meshRelPaths.size());
+        std::vector<std::shared_ptr<ResourceMesh>> resMeshes;
+        resMeshes.reserve(meshRelPaths.size());
         for (const auto& meshRel : meshRelPaths) {
             std::filesystem::path meshPath(meshRel);
             if (meshPath.is_relative()) {
                 meshPath = modelFsPath.parent_path() / meshPath;
             }
-            auto loadedMesh = MeshImporter::Load(meshPath.string());
+            std::shared_ptr<ResourceMesh> resMesh = (App && App->resources)
+                ? App->resources->GetOrLoadMesh(meshPath.string())
+                : nullptr;
+            auto loadedMesh = resMesh ? resMesh->GetMesh() : MeshImporter::Load(meshPath.string());
             if (loadedMesh) {
                 model->totalVertices += loadedMesh->GetVertexCount();
                 model->totalIndices  += loadedMesh->GetIndexCount();
                 model->totalFaces    += loadedMesh->GetFaceCount();
                 model->meshes.push_back(loadedMesh);
+                resMeshes.push_back(resMesh);
             }
         }
 
         // Load referenced .ctex binary (zero DevIL)
+        std::shared_ptr<ResourceTexture> resTex = nullptr;
         if (!texRelPath.empty()) {
             std::filesystem::path texPath(texRelPath);
             if (texPath.is_relative()) {
                 texPath = modelFsPath.parent_path() / texPath;
             }
             if (std::filesystem::exists(texPath)) {
-                model->diffuseTexture = TextureImporter::Load(texPath.string());
+                if (App && App->resources) {
+                    resTex = App->resources->GetOrLoadTexture(texPath.string());
+                    if (resTex) model->diffuseTexture = resTex->GetTexture();
+                } else {
+                    model->diffuseTexture = TextureImporter::Load(texPath.string());
+                }
             }
         }
 
@@ -374,8 +387,16 @@ namespace Castor {
                 if (!mesh) continue;
                 std::string meshName = mesh->GetName().empty() ? std::format("Mesh_{}", i) : mesh->GetName();
                 GameObject* meshGO = modelGO->CreateChild(meshName);
-                meshGO->AddComponent<ComponentMesh>(mesh);
-                meshGO->AddComponent<ComponentTexture>(model->diffuseTexture);
+                if (i < resMeshes.size() && resMeshes[i]) {
+                    meshGO->AddComponent<ComponentMesh>(resMeshes[i]);
+                } else {
+                    meshGO->AddComponent<ComponentMesh>(mesh);
+                }
+                if (resTex) {
+                    meshGO->AddComponent<ComponentTexture>(resTex);
+                } else {
+                    meshGO->AddComponent<ComponentTexture>(model->diffuseTexture);
+                }
             }
 
             if (App->render && model->diffuseTexture) {

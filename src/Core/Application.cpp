@@ -7,6 +7,7 @@
 #include "Modules/ModuleEditor.h"
 #include "Modules/ModuleModelLoader.h"
 #include "Modules/ModuleScene.h"
+#include "Modules/ModuleResources.h"
 
 Application* App = nullptr;
 
@@ -19,6 +20,7 @@ Application::Application() {
     camera = new ModuleCamera();
     scene  = new ModuleScene();
     editor = new ModuleEditor();
+    resources = new ModuleResources();
     modelLoader = new ModuleModelLoader();
 
     // Module execution order:
@@ -28,6 +30,7 @@ Application::Application() {
     modules.push_back(camera);
     modules.push_back(scene);
     modules.push_back(editor);
+    modules.push_back(resources);
     modules.push_back(modelLoader);
     modules.push_back(render);
 }
@@ -46,6 +49,7 @@ Application::~Application() {
     scene = nullptr;
     editor = nullptr;
     modelLoader = nullptr;
+    resources = nullptr;
     App = nullptr;
 }
 
@@ -53,7 +57,7 @@ bool Application::Init() {
     LOG("Initializing Castor Engine...");
 
     // Init order: window and render first (OpenGL context), then modelLoader, input, camera, scene, editor
-    Module* initOrder[] = { window, render, modelLoader, input, camera, scene, editor };
+    Module* initOrder[] = { window, render, resources, modelLoader, input, camera, scene, editor };
     for (Module* mod : initOrder) {
         if (!mod->Init()) {
             LOG("Module initialization failed!");
@@ -121,9 +125,12 @@ bool Application::CleanUp() {
         if (!scene->CleanUp()) ret = false;
     }
 
-    // 4. ModelLoader
+    // 4. ModelLoader & Resource Manager (after scene GameObjects released references, before GL context teardown)
     if (modelLoader) {
         if (!modelLoader->CleanUp()) ret = false;
+    }
+    if (resources) {
+        if (!resources->CleanUp()) ret = false;
     }
 
     // 5. Render

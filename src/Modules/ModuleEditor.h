@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include "Resources/ResourceMesh.h"
 
 class GameObject;
 
@@ -26,8 +27,10 @@ private:
     void RenderInspectorPanel();
     void RenderConfigurationPanel();
     void RenderConsolePanel();
+    void RenderResourcesPanel();
     void RenderAboutModal();
 
+    GameObject* CreatePrimitiveObject(const std::string& name, Castor::ProceduralPrimitiveKind kind, GameObject* parent = nullptr);
     GameObject* CreatePrimitiveObject(const std::string& name, std::shared_ptr<class Mesh> mesh, GameObject* parent = nullptr);
 
     void RenderHierarchyNode(GameObject* go, const char* searchFilter, GameObject*& toDelete, GameObject*& reparentChild, GameObject*& reparentTarget);
@@ -44,6 +47,7 @@ private:
     bool showConfiguration = true;
     bool showViewport = true;
     bool showConsole = true;
+    bool showResources = true;
     bool showAbout = false;
     bool autoScrollConsole = true;
     bool isCleanedUp = false;

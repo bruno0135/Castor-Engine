@@ -11,6 +11,7 @@ class ModuleRender;
 class ModuleEditor;
 class ModuleModelLoader;
 class ModuleScene;
+class ModuleResources;
 class GameObject;
 
 class Application {
@@ -35,6 +36,7 @@ public:
     ModuleEditor* editor = nullptr;
     ModuleModelLoader* modelLoader = nullptr;
     ModuleScene* scene = nullptr;
+    ModuleResources* resources = nullptr;
 
 private:
     std::vector<Module*> modules;

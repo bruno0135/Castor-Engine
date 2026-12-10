@@ -3,6 +3,7 @@
 #include "ModuleWindow.h"
 #include "ModuleModelLoader.h"
 #include "ModuleRender.h"
+#include "Modules/ModuleResources.h"
 #include "Renderer/TextureLoader.h"
 #include "Scene/GameObject.h"
 #include "Scene/ComponentTexture.h"
@@ -86,7 +87,10 @@ UpdateStatus ModuleInput::PreUpdate() {
                     }
                 } else if (ext == ".ctex" || ext == ".png" || ext == ".dds" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp") {
                     LOG("[Drag & Drop] Detected texture file: '{}'", filePath);
-                    auto tex = TextureLoader::LoadTexture(filePath);
+                    std::shared_ptr<Castor::ResourceTexture> resTex = (App && App->resources)
+                        ? App->resources->GetOrLoadTexture(filePath)
+                        : nullptr;
+                    auto tex = resTex ? resTex->GetTexture() : TextureLoader::LoadTexture(filePath);
                     if (tex) {
                         GameObject* target = App ? App->GetSelectedGameObject() : nullptr;
                         if (target) {
@@ -95,16 +99,24 @@ UpdateStatus ModuleInput::PreUpdate() {
                             if (!compTex) {
                                 compTex = target->AddComponent<ComponentTexture>();
                             }
-                            compTex->SetTexture(tex);
-                            compTex->SetPath(filePath);
+                            if (resTex) {
+                                compTex->SetResource(resTex);
+                            } else {
+                                compTex->SetTexture(tex);
+                                compTex->SetPath(filePath);
+                            }
                             compTex->useCheckerboard = false;
 
                             // Also assign to any child GameObjects in hierarchy
                             std::function<void(GameObject*)> applyRecursive = [&](GameObject* go) {
                                 for (const auto& ch : go->GetChildren()) {
                                     if (auto* ct = ch->GetComponent<ComponentTexture>()) {
-                                        ct->SetTexture(tex);
-                                        ct->SetPath(filePath);
+                                        if (resTex) {
+                                            ct->SetResource(resTex);
+                                        } else {
+                                            ct->SetTexture(tex);
+                                            ct->SetPath(filePath);
+                                        }
                                         ct->useCheckerboard = false;
                                     }
                                     applyRecursive(ch.get());

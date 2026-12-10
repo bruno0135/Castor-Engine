@@ -3,6 +3,8 @@
 #include "Scene/Component.h"
 #include "Renderer/Texture.h"
 #include "Renderer/TextureLoader.h"
+#include "Resources/UUID.h"
+#include "Resources/ResourceTexture.h"
 #include <glad/glad.h>
 #include <memory>
 #include <string>
@@ -11,9 +13,10 @@ class ComponentTexture : public Component {
 public:
     ComponentTexture(GameObject* owner);
     ComponentTexture(GameObject* owner, std::shared_ptr<Texture> tex);
+    ComponentTexture(GameObject* owner, std::shared_ptr<Castor::ResourceTexture> resourceTex);
     ComponentTexture(GameObject* owner, const std::string& filePath);
     ComponentTexture(GameObject* owner, GLuint textureID, int width, int height, const std::string& path = "");
-    ~ComponentTexture() override = default;
+    ~ComponentTexture() override;
 
     // Component lifecycle
     bool Init() override;
@@ -46,6 +49,9 @@ public:
 
     // --- Texture Assignment & Loading ---
     void SetTexture(std::shared_ptr<Texture> tex);
+    void SetResource(std::shared_ptr<Castor::ResourceTexture> resTex);
+    std::shared_ptr<Castor::ResourceTexture> GetResource() const { return resourceTexture; }
+    Castor::UID GetResourceUID() const { return resourceUID; }
     bool LoadTexture(const std::string& filePath);
     void SetTextureData(GLuint inTextureId, int inWidth, int inHeight, const std::string& inPath = "");
 
@@ -58,6 +64,11 @@ public:
     void Unbind() const;
 
 private:
+    void ReleaseCurrentResource();
+    void AssignTextureInternal(std::shared_ptr<Texture> tex);
+
+    std::shared_ptr<Castor::ResourceTexture> resourceTexture;
+    Castor::UID resourceUID = Castor::INVALID_UID;
     std::shared_ptr<Texture> texture;
 
     // Metadata & buffer storage

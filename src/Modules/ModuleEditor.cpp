@@ -6,6 +6,7 @@
 #include "ModuleInput.h"
 #include "ModuleModelLoader.h"
 #include "ModuleScene.h"
+#include "ModuleResources.h"
 #include "Renderer/Texture.h"
 #include "Renderer/TextureLoader.h"
 #include "Renderer/PrimitiveLibrary.h"
@@ -184,6 +185,7 @@ UpdateStatus ModuleEditor::Update() {
     if (showInspector)     RenderInspectorPanel();
     if (showConfiguration) RenderConfigurationPanel();
     if (showConsole)       RenderConsolePanel();
+    if (showResources)     RenderResourcesPanel();
     if (showAbout)         RenderAboutModal();
 
     return UPDATE_CONTINUE;
@@ -220,10 +222,10 @@ void ModuleEditor::RenderDockspace() {
         static bool versionChecked = false;
         if (!versionChecked) {
             versionChecked = true;
-            if (!std::filesystem::exists("imgui_layout_v3.flag")) {
+            if (!std::filesystem::exists("imgui_layout_v4.flag")) {
                 shouldRebuild = true;
                 FILE* f = nullptr;
-                fopen_s(&f, "imgui_layout_v3.flag", "w");
+                fopen_s(&f, "imgui_layout_v4.flag", "w");
                 if (f) fclose(f);
             }
         }
@@ -243,6 +245,7 @@ void ModuleEditor::RenderDockspace() {
             ImGui::DockBuilderDockWindow("Inspector", dockRight);
             ImGui::DockBuilderDockWindow("Configuration", dockRight);
             ImGui::DockBuilderDockWindow("Console Log", dockBottom);
+            ImGui::DockBuilderDockWindow("Resources", dockBottom);
 
             ImGui::DockBuilderFinish(dockspaceId);
         }
@@ -267,6 +270,7 @@ void ModuleEditor::RenderDockspace() {
             ImGui::MenuItem("Hierarchy", nullptr, &showHierarchy);
             ImGui::MenuItem("Inspector", nullptr, &showInspector);
             ImGui::MenuItem("Configuration", nullptr, &showConfiguration);
+            ImGui::MenuItem("Resources", nullptr, &showResources);
             ImGui::Separator();
             if (ImGui::BeginMenu("Modo de Ventana")) {
                 if (App->window) {
@@ -290,6 +294,7 @@ void ModuleEditor::RenderDockspace() {
                 showHierarchy = true;
                 showInspector = true;
                 showConfiguration = true;
+                showResources = true;
                 showConsole = true;
             }
             ImGui::EndMenu();
@@ -318,16 +323,16 @@ void ModuleEditor::RenderDockspace() {
             }
             if (ImGui::BeginMenu("3D Object")) {
                 if (ImGui::MenuItem("Cube")) {
-                    CreatePrimitiveObject("Cube", PrimitiveLibrary::CreateCubeIndexed(1.0f));
+                    CreatePrimitiveObject("Cube", Castor::ProceduralPrimitiveKind::CubeIndexed);
                 }
                 if (ImGui::MenuItem("Sphere")) {
-                    CreatePrimitiveObject("Sphere", PrimitiveLibrary::CreateSphere(0.8f, 24, 32));
+                    CreatePrimitiveObject("Sphere", Castor::ProceduralPrimitiveKind::Sphere);
                 }
                 if (ImGui::MenuItem("Cylinder")) {
-                    CreatePrimitiveObject("Cylinder", PrimitiveLibrary::CreateCylinder(0.6f, 1.2f, 24));
+                    CreatePrimitiveObject("Cylinder", Castor::ProceduralPrimitiveKind::Cylinder);
                 }
                 if (ImGui::MenuItem("Pyramid")) {
-                    CreatePrimitiveObject("Pyramid", PrimitiveLibrary::CreatePyramid(1.0f, 1.2f));
+                    CreatePrimitiveObject("Pyramid", Castor::ProceduralPrimitiveKind::Pyramid);
                 }
                 ImGui::EndMenu();
             }
@@ -678,16 +683,16 @@ void ModuleEditor::RenderHierarchyPanel() {
         }
         if (ImGui::BeginMenu("3D Object")) {
             if (ImGui::MenuItem("Cube")) {
-                CreatePrimitiveObject("Cube", PrimitiveLibrary::CreateCubeIndexed(1.0f), root);
+                CreatePrimitiveObject("Cube", Castor::ProceduralPrimitiveKind::CubeIndexed, root);
             }
             if (ImGui::MenuItem("Sphere")) {
-                CreatePrimitiveObject("Sphere", PrimitiveLibrary::CreateSphere(0.8f, 24, 32), root);
+                CreatePrimitiveObject("Sphere", Castor::ProceduralPrimitiveKind::Sphere, root);
             }
             if (ImGui::MenuItem("Cylinder")) {
-                CreatePrimitiveObject("Cylinder", PrimitiveLibrary::CreateCylinder(0.6f, 1.2f, 24), root);
+                CreatePrimitiveObject("Cylinder", Castor::ProceduralPrimitiveKind::Cylinder, root);
             }
             if (ImGui::MenuItem("Pyramid")) {
-                CreatePrimitiveObject("Pyramid", PrimitiveLibrary::CreatePyramid(1.0f, 1.2f), root);
+                CreatePrimitiveObject("Pyramid", Castor::ProceduralPrimitiveKind::Pyramid, root);
             }
             ImGui::EndMenu();
         }
@@ -797,16 +802,16 @@ void ModuleEditor::RenderHierarchyNode(GameObject* go, const char* searchFilter,
         }
         if (ImGui::BeginMenu("3D Object")) {
             if (ImGui::MenuItem("Cube")) {
-                CreatePrimitiveObject("Cube", PrimitiveLibrary::CreateCubeIndexed(1.0f), go);
+                CreatePrimitiveObject("Cube", Castor::ProceduralPrimitiveKind::CubeIndexed, go);
             }
             if (ImGui::MenuItem("Sphere")) {
-                CreatePrimitiveObject("Sphere", PrimitiveLibrary::CreateSphere(0.8f, 24, 32), go);
+                CreatePrimitiveObject("Sphere", Castor::ProceduralPrimitiveKind::Sphere, go);
             }
             if (ImGui::MenuItem("Cylinder")) {
-                CreatePrimitiveObject("Cylinder", PrimitiveLibrary::CreateCylinder(0.6f, 1.2f, 24), go);
+                CreatePrimitiveObject("Cylinder", Castor::ProceduralPrimitiveKind::Cylinder, go);
             }
             if (ImGui::MenuItem("Pyramid")) {
-                CreatePrimitiveObject("Pyramid", PrimitiveLibrary::CreatePyramid(1.0f, 1.2f), go);
+                CreatePrimitiveObject("Pyramid", Castor::ProceduralPrimitiveKind::Pyramid, go);
             }
             ImGui::EndMenu();
         }
@@ -927,6 +932,10 @@ void ModuleEditor::RenderInspectorPanel() {
             ImGui::BulletText("Vertices:  %zu", meshComp->GetVertexCount());
             ImGui::BulletText("Caras:     %zu", meshComp->GetFaceCount());
             ImGui::BulletText("Indices:   %zu", meshComp->GetIndexCount());
+            if (auto resMesh = meshComp->GetResource()) {
+                ImGui::BulletText("Resource UID: %s", Castor::UUID::ToHexString(resMesh->GetUID()).c_str());
+                ImGui::BulletText("Refs Vivas:   %u", resMesh->GetReferenceCount());
+            }
 
             ImGui::Spacing();
             ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Bounding Volumes (AABB):");
@@ -1053,6 +1062,10 @@ void ModuleEditor::RenderInspectorPanel() {
             const std::string& path = texComp->GetPath();
             ImGui::BulletText("Ruta:       %s", path.empty() ? "(Sin ruta / En memoria)" : path.c_str());
             ImGui::BulletText("Tamano:     %d x %d px", texComp->GetWidth(), texComp->GetHeight());
+            if (auto resTex = texComp->GetResource()) {
+                ImGui::BulletText("Resource UID: %s", Castor::UUID::ToHexString(resTex->GetUID()).c_str());
+                ImGui::BulletText("Refs Vivas:   %u", resTex->GetReferenceCount());
+            }
 
             ImGui::Spacing();
             if (ImGui::Checkbox("Activar Textura de Damero (Checkerboard)", &texComp->useCheckerboard)) {
@@ -2152,6 +2165,47 @@ void ModuleEditor::RenderConsolePanel() {
     ImGui::End();
 }
 
+GameObject* ModuleEditor::CreatePrimitiveObject(const std::string& name, Castor::ProceduralPrimitiveKind kind, GameObject* parent) {
+    GameObject* root = App ? App->GetRootGameObject() : nullptr;
+    if (!root) return nullptr;
+
+    if (!parent) {
+        parent = App->GetSelectedGameObject() ? App->GetSelectedGameObject() : root;
+    }
+
+    std::shared_ptr<Castor::ResourceMesh> resMesh = (App && App->resources)
+        ? App->resources->GetOrCreateProceduralMesh(kind)
+        : nullptr;
+
+    GameObject* newGO = parent->CreateChild(name);
+    if (newGO) {
+        if (resMesh) {
+            newGO->AddComponent<ComponentMesh>(resMesh);
+        } else {
+            std::shared_ptr<Mesh> fallback;
+            switch (kind) {
+                case Castor::ProceduralPrimitiveKind::CubeIndexed: fallback = PrimitiveLibrary::CreateCubeIndexed(1.0f); break;
+                case Castor::ProceduralPrimitiveKind::CubeArrays:  fallback = PrimitiveLibrary::CreateCubeArrays(1.0f); break;
+                case Castor::ProceduralPrimitiveKind::Sphere:      fallback = PrimitiveLibrary::CreateSphere(0.8f, 24, 32); break;
+                case Castor::ProceduralPrimitiveKind::Pyramid:     fallback = PrimitiveLibrary::CreatePyramid(1.0f, 1.2f); break;
+                case Castor::ProceduralPrimitiveKind::Cylinder:    fallback = PrimitiveLibrary::CreateCylinder(0.6f, 1.2f, 24); break;
+                default: break;
+            }
+            auto* meshComp = newGO->AddComponent<ComponentMesh>();
+            if (meshComp && fallback) {
+                meshComp->SetMesh(fallback);
+                meshComp->SetMeshName(name);
+            }
+        }
+        if (App && App->scene) {
+            App->scene->InsertGameObject(newGO);
+        }
+        App->SetSelectedGameObject(newGO);
+        LOG("[Scene] Instantiated primitive '{}' (ID: {})", name, newGO->GetID());
+    }
+    return newGO;
+}
+
 GameObject* ModuleEditor::CreatePrimitiveObject(const std::string& name, std::shared_ptr<Mesh> mesh, GameObject* parent) {
     GameObject* root = App ? App->GetRootGameObject() : nullptr;
     if (!root) return nullptr;
@@ -2162,10 +2216,15 @@ GameObject* ModuleEditor::CreatePrimitiveObject(const std::string& name, std::sh
 
     GameObject* newGO = parent->CreateChild(name);
     if (newGO) {
-        auto* meshComp = newGO->AddComponent<ComponentMesh>();
-        if (meshComp) {
-            meshComp->SetMesh(mesh);
-            meshComp->SetMeshName(name);
+        if (App && App->resources && mesh) {
+            auto resMesh = App->resources->GetOrRegisterMesh(std::format("Primitive::{}", name), mesh);
+            newGO->AddComponent<ComponentMesh>(resMesh);
+        } else {
+            auto* meshComp = newGO->AddComponent<ComponentMesh>();
+            if (meshComp) {
+                meshComp->SetMesh(mesh);
+                meshComp->SetMeshName(name);
+            }
         }
         if (App && App->scene) {
             App->scene->InsertGameObject(newGO);
@@ -2174,6 +2233,196 @@ GameObject* ModuleEditor::CreatePrimitiveObject(const std::string& name, std::sh
         LOG("[Scene] Instantiated primitive '{}' (ID: {})", name, newGO->GetID());
     }
     return newGO;
+}
+
+void ModuleEditor::RenderResourcesPanel() {
+    if (!ImGui::Begin("Resources", &showResources)) {
+        ImGui::End();
+        return;
+    }
+
+    if (!App || !App->resources) {
+        ImGui::TextDisabled("Resource Manager no disponible.");
+        ImGui::End();
+        return;
+    }
+
+    const auto& allResources = App->resources->GetAllResources();
+    size_t totalCount = App->resources->GetTotalResourceCount();
+    size_t loadedCount = App->resources->GetLoadedResourceCount();
+    uint32_t totalRefs = App->resources->GetTotalReferenceCount();
+
+    ImGui::TextColored(ImVec4(0.38f, 0.65f, 0.98f, 1.0f), "Resource Manager");
+    ImGui::SameLine();
+    ImGui::Text("| Registrados: %zu | En Memoria: %zu | Referencias Vivas: %u",
+                totalCount, loadedCount, totalRefs);
+
+    static int typeFilter = 0; // 0 = All, 1 = Mesh, 2 = Texture
+    static char searchBuf[128] = "";
+
+    ImGui::SetNextItemWidth(220.0f);
+    ImGui::InputTextWithHint("##ResourceSearch", "Filtrar nombre o UUID...", searchBuf, IM_ARRAYSIZE(searchBuf));
+    ImGui::SameLine();
+    ImGui::RadioButton("Todos", &typeFilter, 0); ImGui::SameLine();
+    ImGui::RadioButton("Mallas", &typeFilter, 1); ImGui::SameLine();
+    ImGui::RadioButton("Texturas", &typeFilter, 2); ImGui::SameLine();
+
+    if (ImGui::Button("Liberar Sin Uso (0 Refs)")) {
+        App->resources->UnloadUnusedResources();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Test: 10 Cubos Compartidos")) {
+        GameObject* root = App->GetRootGameObject();
+        if (root) {
+            GameObject* groupGO = root->CreateChild("Test_10_Cubos_Compartidos");
+            auto sharedMesh = App->resources->GetOrCreateProceduralMesh(Castor::ProceduralPrimitiveKind::CubeIndexed);
+            std::shared_ptr<Castor::ResourceTexture> sharedTex = nullptr;
+            if (std::filesystem::exists("Assets/Baker_house.png")) {
+                sharedTex = App->resources->GetOrLoadTexture("Assets/Baker_house.png");
+            }
+            for (int idx = 0; idx < 10; ++idx) {
+                GameObject* cube = groupGO->CreateChild(std::format("SharedCube_{}", idx + 1));
+                cube->GetTransform()->SetPosition((idx - 4.5f) * 1.5f, 0.5f, -4.0f);
+                cube->AddComponent<ComponentMesh>(sharedMesh);
+                if (sharedTex) {
+                    cube->AddComponent<ComponentTexture>(sharedTex);
+                }
+            }
+            if (App->scene) {
+                App->scene->RebuildOctree();
+            }
+            App->SetSelectedGameObject(groupGO);
+            LOG("[ResourceManager Test] Instanced 10 Cubes sharing 1 ResourceMesh (Refs={})!",
+                sharedMesh ? sharedMesh->GetReferenceCount() : 0);
+        }
+    }
+
+    ImGui::Separator();
+
+    std::vector<std::shared_ptr<Castor::Resource>> sortedList;
+    sortedList.reserve(allResources.size());
+    std::string queryLower = searchBuf;
+    std::transform(queryLower.begin(), queryLower.end(), queryLower.begin(), ::tolower);
+
+    for (const auto& [uid, res] : allResources) {
+        if (!res) continue;
+        if (typeFilter == 1 && res->GetType() != Castor::ResourceType::Mesh) continue;
+        if (typeFilter == 2 && res->GetType() != Castor::ResourceType::Texture) continue;
+
+        if (!queryLower.empty()) {
+            std::string nameLower = res->GetName() + " " + res->GetAssetsFile() + " " + Castor::UUID::ToHexString(uid);
+            std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
+            if (nameLower.find(queryLower) == std::string::npos) continue;
+        }
+        sortedList.push_back(res);
+    }
+
+    std::sort(sortedList.begin(), sortedList.end(), [](const auto& a, const auto& b) {
+        if (a->GetType() != b->GetType()) return static_cast<int>(a->GetType()) < static_cast<int>(b->GetType());
+        return a->GetName() < b->GetName();
+    });
+
+    ImGuiTableFlags tableFlags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                                 ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY;
+    if (ImGui::BeginTable("ResourcesTable", 7, tableFlags, ImVec2(0.0f, 0.0f))) {
+        ImGui::TableSetupColumn("Tipo",     ImGuiTableColumnFlags_WidthFixed, 75.0f);
+        ImGui::TableSetupColumn("Nombre",   ImGuiTableColumnFlags_WidthStretch, 0.28f);
+        ImGui::TableSetupColumn("UUID",     ImGuiTableColumnFlags_WidthFixed, 145.0f);
+        ImGui::TableSetupColumn("Estado",   ImGuiTableColumnFlags_WidthFixed, 95.0f);
+        ImGui::TableSetupColumn("Refs",     ImGuiTableColumnFlags_WidthFixed, 55.0f);
+        ImGui::TableSetupColumn("Detalles", ImGuiTableColumnFlags_WidthStretch, 0.28f);
+        ImGui::TableSetupColumn("Accion",   ImGuiTableColumnFlags_WidthFixed, 120.0f);
+        ImGui::TableHeadersRow();
+
+        for (const auto& res : sortedList) {
+            ImGui::TableNextRow();
+            ImGui::PushID(static_cast<int>(res->GetUID() & 0x7FFFFFFFULL));
+
+            // 1. Type
+            ImGui::TableNextColumn();
+            if (res->GetType() == Castor::ResourceType::Mesh) {
+                ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "[Mesh]");
+            } else if (res->GetType() == Castor::ResourceType::Texture) {
+                ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "[Texture]");
+            } else {
+                ImGui::TextUnformatted(res->GetTypeString());
+            }
+
+            // 2. Name
+            ImGui::TableNextColumn();
+            const std::string& dispName = res->GetName().empty() ? res->GetAssetsFile() : res->GetName();
+            ImGui::TextUnformatted(dispName.c_str());
+            if (ImGui::IsItemHovered()) {
+                ImGui::BeginTooltip();
+                ImGui::Text("Assets:  %s", res->GetAssetsFile().empty() ? "(N/A)" : res->GetAssetsFile().c_str());
+                ImGui::Text("Library: %s", res->GetLibraryFile().empty() ? "(N/A)" : res->GetLibraryFile().c_str());
+                ImGui::EndTooltip();
+            }
+
+            // 3. UUID
+            ImGui::TableNextColumn();
+            ImGui::TextDisabled("%s", Castor::UUID::ToHexString(res->GetUID()).c_str());
+
+            // 4. Memory status
+            ImGui::TableNextColumn();
+            bool isLoaded = res->IsLoadedInMemory();
+            if (isLoaded) {
+                ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.4f, 1.0f), "En Memoria");
+            } else {
+                ImGui::TextDisabled("Descargado");
+            }
+
+            // 5. Reference Count
+            ImGui::TableNextColumn();
+            uint32_t refs = res->GetReferenceCount();
+            if (refs > 0) {
+                ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "%u", refs);
+            } else {
+                ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "0");
+            }
+
+            // 6. Details
+            ImGui::TableNextColumn();
+            if (res->GetType() == Castor::ResourceType::Mesh) {
+                auto rm = std::static_pointer_cast<Castor::ResourceMesh>(res);
+                GLuint vaoId = rm->GetMesh() ? rm->GetMesh()->GetVAO() : 0;
+                ImGui::Text("%zu verts, %zu tri (VAO:%u)", rm->GetVertexCount(), rm->GetFaceCount(), vaoId);
+            } else if (res->GetType() == Castor::ResourceType::Texture) {
+                auto rt = std::static_pointer_cast<Castor::ResourceTexture>(res);
+                ImGui::Text("%dx%d px (GL_ID:%u)", rt->GetWidth(), rt->GetHeight(), rt->GetGLID());
+            }
+
+            // 7. Action
+            ImGui::TableNextColumn();
+            GameObject* sel = App->GetSelectedGameObject();
+            if (sel && sel != App->GetRootGameObject()) {
+                if (ImGui::SmallButton("Asignar")) {
+                    if (res->GetType() == Castor::ResourceType::Mesh) {
+                        auto* mc = sel->GetComponent<ComponentMesh>();
+                        if (!mc) mc = sel->AddComponent<ComponentMesh>();
+                        mc->SetResource(std::static_pointer_cast<Castor::ResourceMesh>(res));
+                        if (App->scene) App->scene->UpdateGameObject(sel);
+                    } else if (res->GetType() == Castor::ResourceType::Texture) {
+                        auto* tc = sel->GetComponent<ComponentTexture>();
+                        if (!tc) tc = sel->AddComponent<ComponentTexture>();
+                        tc->SetResource(std::static_pointer_cast<Castor::ResourceTexture>(res));
+                        tc->useCheckerboard = false;
+                    }
+                }
+            }
+            if (refs == 0 && isLoaded) {
+                if (sel && sel != App->GetRootGameObject()) ImGui::SameLine();
+                if (ImGui::SmallButton("Descargar")) {
+                    res->UnloadFromMemory();
+                }
+            }
+
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+
+    ImGui::End();
 }
 
 void ModuleEditor::RenderAboutModal() {

@@ -1,6 +1,8 @@
 #include "ComponentMesh.h"
 #include "Scene/GameObject.h"
 #include "Scene/ComponentTransform.h"
+#include "Core/Application.h"
+#include "Modules/ModuleResources.h"
 #include "Core/Globals.h"
 #include <glm/glm.hpp>
 #include <cstddef>
@@ -12,6 +14,11 @@ ComponentMesh::ComponentMesh(GameObject* owner)
 ComponentMesh::ComponentMesh(GameObject* owner, std::shared_ptr<Mesh> mesh)
     : Component(owner, ComponentType::Mesh) {
     SetMesh(std::move(mesh));
+}
+
+ComponentMesh::ComponentMesh(GameObject* owner, std::shared_ptr<Castor::ResourceMesh> inResourceMesh)
+    : Component(owner, ComponentType::Mesh) {
+    SetResource(std::move(inResourceMesh));
 }
 
 ComponentMesh::ComponentMesh(GameObject* owner, GLuint vao, GLuint vbo, GLuint ebo,
@@ -33,6 +40,12 @@ void ComponentMesh::Update() {
 }
 
 bool ComponentMesh::CleanUp() {
+    ResetGPUBuffers();
+    ReleaseCurrentResource();
+    return true;
+}
+
+void ComponentMesh::ResetGPUBuffers() {
     normalVisualizer.reset(); // Liberar antes que los buffers GL
 
     if (ownsBuffers) {
@@ -53,7 +66,18 @@ bool ComponentMesh::CleanUp() {
 
     ResetBuffers();
     mesh.reset();
-    return true;
+}
+
+void ComponentMesh::ReleaseCurrentResource() {
+    if (resourceUID != Castor::INVALID_UID) {
+        if (App && App->resources) {
+            App->resources->ReleaseResource(resourceUID);
+        } else if (resourceMesh) {
+            resourceMesh->DecrementReference();
+        }
+        resourceUID = Castor::INVALID_UID;
+    }
+    resourceMesh.reset();
 }
 
 void ComponentMesh::ResetBuffers() {
@@ -67,9 +91,7 @@ void ComponentMesh::ResetBuffers() {
     globalAABB.Reset();
 }
 
-void ComponentMesh::SetMesh(std::shared_ptr<Mesh> newMesh) {
-    CleanUp();
-
+void ComponentMesh::AssignMeshInternal(std::shared_ptr<Mesh> newMesh) {
     mesh = std::move(newMesh);
     if (mesh) {
         vao = mesh->GetVAO();
@@ -90,6 +112,33 @@ void ComponentMesh::SetMesh(std::shared_ptr<Mesh> newMesh) {
             normalVisualizer = std::make_unique<NormalVisualizer>();
             normalVisualizer->Build(*mesh);
         }
+    } else {
+        localAABB.Reset();
+    }
+}
+
+void ComponentMesh::SetMesh(std::shared_ptr<Mesh> newMesh) {
+    ResetGPUBuffers();
+    ReleaseCurrentResource();
+    AssignMeshInternal(std::move(newMesh));
+}
+
+void ComponentMesh::SetResource(std::shared_ptr<Castor::ResourceMesh> resMesh) {
+    ResetGPUBuffers();
+    ReleaseCurrentResource();
+
+    resourceMesh = std::move(resMesh);
+    if (resourceMesh) {
+        resourceUID = resourceMesh->GetUID();
+        if (App && App->resources) {
+            App->resources->AcquireResource(resourceUID);
+        } else {
+            if (!resourceMesh->IsLoadedInMemory()) {
+                resourceMesh->LoadInMemory();
+            }
+            resourceMesh->IncrementReference();
+        }
+        AssignMeshInternal(resourceMesh->GetMesh());
     } else {
         localAABB.Reset();
     }
