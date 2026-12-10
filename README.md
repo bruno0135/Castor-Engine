@@ -105,21 +105,6 @@ La navegación en el espacio 3D se realiza interactuando sobre la ventana **Scen
 * **CMake**: Versión 3.22 o superior.
 * **Gestor de paquetes**: [vcpkg](https://github.com/microsoft/vcpkg) (se utiliza en modo manifiesto con `vcpkg.json`).
 
-### Método 1: Estándar con CMake y vcpkg (Multiplataforma)
-Puedes compilar directamente desde terminal usando CMake sin depender de scripts propietarios:
-
-```bash
-# 1. Configurar el proyecto (vcpkg resolverá automáticamente las dependencias del vcpkg.json)
-cmake -B build -S .
-
-# 2. Compilar en modo Release
-cmake --build build --config Release
-```
-
-Si tienes `vcpkg` en una ruta personalizada, pasa la toolchain:
-```bash
-cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE="/ruta/a/vcpkg/scripts/buildsystems/vcpkg.cmake"
-cmake --build build --config Release
 ```
 
 ### Método 2: Script Automatizado para Windows (`build.bat`)
