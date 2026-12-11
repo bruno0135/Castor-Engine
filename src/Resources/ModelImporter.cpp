@@ -1,4 +1,5 @@
 #include "Resources/ModelImporter.h"
+#include "Resources/AssetMeta.h"
 #include "Resources/MeshImporter.h"
 #include "Resources/TextureImporter.h"
 #include "Modules/ModuleModelLoader.h"
@@ -234,6 +235,120 @@ namespace Castor {
         return true;
     }
 
+    bool ModelImporter::ExportWithMeta(AssetMeta& meta,
+                                         const std::string& libraryRoot,
+                                         const std::string& resolvedDiffuseCtex) {
+        if (!std::filesystem::exists(meta.assetPath)) {
+            LOG("[ModelImporter Error] Asset file missing: '{}'", meta.assetPath);
+            return false;
+        }
+
+        Assimp::Importer importer;
+        unsigned int flags = aiProcess_Triangulate | aiProcess_SortByPType | aiProcess_ImproveCacheLocality;
+        if (meta.modelOptions.genSmoothNormals)      flags |= aiProcess_GenSmoothNormals;
+        if (meta.modelOptions.joinIdenticalVertices) flags |= aiProcess_JoinIdenticalVertices;
+        if (meta.modelOptions.flipUVs)               flags |= aiProcess_FlipUVs;
+
+        const aiScene* scene = importer.ReadFile(meta.assetPath, flags);
+        if (!scene || (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) || !scene->mRootNode) {
+            LOG("[ModelImporter Error] Assimp failed importing '{}': {}", meta.assetPath, importer.GetErrorString());
+            return false;
+        }
+
+        std::filesystem::path libBase(libraryRoot);
+        std::filesystem::path modelsDir = libBase / "Models";
+        std::filesystem::path meshesDir = libBase / "Meshes";
+        std::filesystem::path texturesDir = libBase / "Textures";
+        std::error_code ec;
+        std::filesystem::create_directories(modelsDir, ec);
+        std::filesystem::create_directories(meshesDir, ec);
+        std::filesystem::create_directories(texturesDir, ec);
+
+        std::filesystem::path srcPath(meta.assetPath);
+        LoadedModel tempModel;
+        tempModel.name = srcPath.stem().string();
+        ConvertAiNode(scene->mRootNode, tempModel.rootNode);
+
+        std::vector<SubMeshMeta> updatedSubMeshes;
+        std::vector<std::string> meshRelPaths;
+        updatedSubMeshes.reserve(scene->mNumMeshes);
+        meshRelPaths.reserve(scene->mNumMeshes);
+
+        for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
+            std::vector<Vertex> vertices;
+            std::vector<unsigned int> indices;
+            std::string meshName;
+            if (!MeshImporter::ExtractFromAssimp(scene->mMeshes[i], i, vertices, indices, meshName)) {
+                continue;
+            }
+
+            if (std::abs(meta.modelOptions.importScale - 1.0f) > 1e-5f) {
+                for (auto& v : vertices) {
+                    v.position *= meta.modelOptions.importScale;
+                }
+            }
+
+            UID subUID = (i < meta.subMeshes.size() && meta.subMeshes[i].uid != INVALID_UID)
+                ? meta.subMeshes[i].uid
+                : UUID::Generate();
+
+            std::string meshFileName = UUID::ToHexString(subUID) + ".cmesh";
+            std::filesystem::path meshFullPath = (meshesDir / meshFileName).lexically_normal();
+
+            if (!MeshImporter::Save(vertices, indices, meshName, meshFullPath.string())) {
+                return false;
+            }
+
+            SubMeshMeta sm;
+            sm.uid = subUID;
+            sm.name = meshName;
+            sm.libraryFile = meshFullPath.generic_string();
+            updatedSubMeshes.push_back(std::move(sm));
+            meshRelPaths.push_back("../Meshes/" + meshFileName);
+        }
+
+        meta.subMeshes = std::move(updatedSubMeshes);
+
+        // Resolve diffuse texture reference for .cmodel
+        std::string texRelPath;
+        if (meta.modelOptions.importTextures) {
+            if (!resolvedDiffuseCtex.empty() && std::filesystem::exists(resolvedDiffuseCtex)) {
+                std::filesystem::path rel = std::filesystem::relative(resolvedDiffuseCtex, modelsDir, ec);
+                texRelPath = !ec ? rel.generic_string() : resolvedDiffuseCtex;
+            } else {
+                std::filesystem::path srcDir = srcPath.parent_path();
+                for (unsigned int m = 0; m < scene->mNumMaterials; ++m) {
+                    aiString texPath;
+                    if (scene->mMaterials[m]->GetTexture(aiTextureType_DIFFUSE, 0, &texPath) == AI_SUCCESS) {
+                        std::filesystem::path tp(texPath.C_Str());
+                        std::filesystem::path fullTexPath = srcDir / tp;
+                        if (!std::filesystem::exists(fullTexPath)) {
+                            fullTexPath = srcDir / tp.filename();
+                        }
+                        if (std::filesystem::exists(fullTexPath)) {
+                            std::string ctexName = UUID::ToHexString(UUID::FromString(fullTexPath.generic_string())) + ".ctex";
+                            std::filesystem::path ctexFullPath = (texturesDir / ctexName).lexically_normal();
+                            if (std::filesystem::exists(ctexFullPath) ||
+                                TextureImporter::ExportFromFile(fullTexPath.string(), ctexFullPath.string())) {
+                                texRelPath = "../Textures/" + ctexName;
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        std::filesystem::path cmodelPath = (modelsDir / (UUID::ToHexString(meta.uid) + ".cmodel")).lexically_normal();
+        if (!Save(tempModel, meshRelPaths, texRelPath, cmodelPath.string())) {
+            return false;
+        }
+
+        meta.libraryFile = cmodelPath.generic_string();
+        meta.sourceTimestamp = AssetMetaSerializer::GetFileTimestamp(meta.assetPath);
+        return true;
+    }
+
     bool ModelImporter::Save(const LoadedModel& model,
                              const std::vector<std::string>& meshFileNames,
                              const std::string& textureFileName,
@@ -345,11 +460,21 @@ namespace Castor {
         for (const auto& meshRel : meshRelPaths) {
             std::filesystem::path meshPath(meshRel);
             if (meshPath.is_relative()) {
-                meshPath = modelFsPath.parent_path() / meshPath;
+                meshPath = (modelFsPath.parent_path() / meshPath).lexically_normal();
             }
-            std::shared_ptr<ResourceMesh> resMesh = (App && App->resources)
-                ? App->resources->GetOrLoadMesh(meshPath.string())
-                : nullptr;
+            std::shared_ptr<ResourceMesh> resMesh = nullptr;
+            if (App && App->resources) {
+                UID existingUID = App->resources->FindUIDByLibraryPath(meshPath.string());
+                if (existingUID != INVALID_UID) {
+                    resMesh = App->resources->GetMeshResource(existingUID);
+                    if (resMesh && !resMesh->IsLoadedInMemory()) {
+                        resMesh->LoadInMemory();
+                    }
+                }
+                if (!resMesh) {
+                    resMesh = App->resources->GetOrLoadMesh(meshPath.string());
+                }
+            }
             auto loadedMesh = resMesh ? resMesh->GetMesh() : MeshImporter::Load(meshPath.string());
             if (loadedMesh) {
                 model->totalVertices += loadedMesh->GetVertexCount();
@@ -365,11 +490,20 @@ namespace Castor {
         if (!texRelPath.empty()) {
             std::filesystem::path texPath(texRelPath);
             if (texPath.is_relative()) {
-                texPath = modelFsPath.parent_path() / texPath;
+                texPath = (modelFsPath.parent_path() / texPath).lexically_normal();
             }
             if (std::filesystem::exists(texPath)) {
                 if (App && App->resources) {
-                    resTex = App->resources->GetOrLoadTexture(texPath.string());
+                    UID existingTexUID = App->resources->FindUIDByLibraryPath(texPath.string());
+                    if (existingTexUID != INVALID_UID) {
+                        resTex = App->resources->GetTextureResource(existingTexUID);
+                        if (resTex && !resTex->IsLoadedInMemory()) {
+                            resTex->LoadInMemory();
+                        }
+                    }
+                    if (!resTex) {
+                        resTex = App->resources->GetOrLoadTexture(texPath.string());
+                    }
                     if (resTex) model->diffuseTexture = resTex->GetTexture();
                 } else {
                     model->diffuseTexture = TextureImporter::Load(texPath.string());

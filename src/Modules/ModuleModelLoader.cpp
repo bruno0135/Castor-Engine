@@ -44,7 +44,7 @@ bool ModuleModelLoader::Init() {
     // Auto-load BakerHouse if available at startup
     const std::string defaultPath = "Assets/BakerHouse.fbx";
     if (std::filesystem::exists(defaultPath)) {
-        LOG("[Assimp] Auto-loading startup model: '{}'", defaultPath);
+        LOG("[ModelLoader] Auto-loading startup model: '{}'", defaultPath);
         LoadModel(defaultPath);
     }
 
@@ -107,6 +107,25 @@ bool ModuleModelLoader::LoadModel(const std::string& filePath) {
         currentModel = model;
         loadedModels.push_back(model);
         return true;
+    }
+
+    // Prefer precompiled custom binary .cmodel from /Library (eliminates FBX/Assimp in runtime)
+    if (App && App->resources) {
+        if (const Castor::AssetMeta* meta = App->resources->FindAssetMeta(filePath)) {
+            if (meta->type == Castor::ResourceType::Model &&
+                !meta->libraryFile.empty() &&
+                std::filesystem::exists(meta->libraryFile)) {
+                LOG("[ModelLoader] Loading '{}' via compiled /Library binary '{}' (No Assimp)...",
+                    filePath, meta->libraryFile);
+                auto model = Castor::ModelImporter::Load(meta->libraryFile, true);
+                if (model) {
+                    model->filePath = filePath;
+                    currentModel = model;
+                    loadedModels.push_back(model);
+                    return true;
+                }
+            }
+        }
     }
 
     LOG("----------------------------------------------------------------");

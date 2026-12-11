@@ -1,0 +1,10 @@
+version=1
+uuid=B95389E980EFC80F
+type=Texture
+assetPath=Assets/T_MK23.png
+libraryFile=Library/Textures/B95389E980EFC80F.ctex
+sourceTimestamp=134381180909398723
+tex.generateMipmaps=true
+tex.flipVertical=false
+tex.linearFilter=true
+tex.repeatWrap=true

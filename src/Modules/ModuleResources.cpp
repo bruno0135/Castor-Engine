@@ -1,6 +1,11 @@
 #include "Modules/ModuleResources.h"
+#include "Resources/MeshImporter.h"
+#include "Resources/TextureImporter.h"
+#include "Resources/ModelImporter.h"
 #include "Renderer/PrimitiveLibrary.h"
 #include "Core/Globals.h"
+#include <assimp/Importer.hpp>
+#include <assimp/scene.h>
 #include <algorithm>
 #include <filesystem>
 
@@ -11,8 +16,9 @@ ModuleResources::~ModuleResources() {
 }
 
 bool ModuleResources::Init() {
-    LOG("Initializing Resource Manager (UUID + Reference Counting)...");
+    LOG("Initializing Resource Manager (UUID + Reference Counting + .meta / Library)...");
     isCleanedUp = false;
+    SyncAssets();
     return true;
 }
 
@@ -28,7 +34,14 @@ bool ModuleResources::CleanUp() {
     }
     resources.clear();
     pathToUID.clear();
+    libraryToUID.clear();
+    assetMetas.clear();
     return true;
+}
+
+void ModuleResources::SetRootDirectories(const std::string& assetsDir, const std::string& libraryDir) {
+    assetsRoot = assetsDir;
+    libraryRoot = libraryDir;
 }
 
 std::string ModuleResources::NormalizePath(const std::string& path) {
@@ -39,7 +52,6 @@ std::string ModuleResources::NormalizePath(const std::string& path) {
         return path;
     }
 
-    std::error_code ec;
     std::filesystem::path p(path);
     std::string norm = p.lexically_normal().generic_string();
     while (norm.size() >= 2 && norm[0] == '.' && norm[1] == '/') {
@@ -55,6 +67,12 @@ Castor::UID ModuleResources::FindUIDByPath(const std::string& path) const {
     std::string key = NormalizePath(path);
     auto it = pathToUID.find(key);
     return (it != pathToUID.end()) ? it->second : Castor::INVALID_UID;
+}
+
+Castor::UID ModuleResources::FindUIDByLibraryPath(const std::string& libraryPath) const {
+    std::string key = NormalizePath(libraryPath);
+    auto it = libraryToUID.find(key);
+    return (it != libraryToUID.end()) ? it->second : Castor::INVALID_UID;
 }
 
 std::shared_ptr<Castor::Resource> ModuleResources::GetResource(Castor::UID uid) const {
@@ -79,13 +97,356 @@ std::shared_ptr<Castor::ResourceTexture> ModuleResources::GetTextureResource(Cas
     return nullptr;
 }
 
+const Castor::AssetMeta* ModuleResources::FindAssetMeta(const std::string& assetPath) const {
+    std::string key = NormalizePath(assetPath);
+    auto it = assetMetas.find(key);
+    return (it != assetMetas.end()) ? &it->second : nullptr;
+}
+
+Castor::AssetMeta* ModuleResources::FindAssetMetaMutable(const std::string& assetPath) {
+    std::string key = NormalizePath(assetPath);
+    auto it = assetMetas.find(key);
+    return (it != assetMetas.end()) ? &it->second : nullptr;
+}
+
+bool ModuleResources::NeedsCompilation(const Castor::AssetMeta& meta, const std::string& assetPath) const {
+    if (!meta.IsValid()) return true;
+    if (meta.libraryFile.empty() || !std::filesystem::exists(meta.libraryFile)) {
+        return true;
+    }
+
+    int64_t currentTimestamp = Castor::AssetMetaSerializer::GetFileTimestamp(assetPath);
+    if (currentTimestamp != meta.sourceTimestamp) {
+        return true;
+    }
+
+    if (meta.type == Castor::ResourceType::Model) {
+        if (meta.subMeshes.empty()) return true;
+        for (const auto& sm : meta.subMeshes) {
+            if (sm.uid == Castor::INVALID_UID || sm.libraryFile.empty() || !std::filesystem::exists(sm.libraryFile)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+std::string ModuleResources::ResolveModelDiffuseTextureCtex(const std::string& modelAssetPath) const {
+    std::filesystem::path modelDir = std::filesystem::path(modelAssetPath).parent_path();
+
+    Assimp::Importer importer;
+    const aiScene* scene = importer.ReadFile(modelAssetPath, 0);
+    if (!scene) return {};
+
+    for (unsigned int m = 0; m < scene->mNumMaterials; ++m) {
+        aiString texPath;
+        if (scene->mMaterials[m]->GetTexture(aiTextureType_DIFFUSE, 0, &texPath) == AI_SUCCESS) {
+            std::filesystem::path tp(texPath.C_Str());
+            std::filesystem::path candidate = modelDir / tp;
+            if (!std::filesystem::exists(candidate)) {
+                candidate = modelDir / tp.filename();
+            }
+            if (std::filesystem::exists(candidate)) {
+                if (const auto* texMeta = FindAssetMeta(candidate.string())) {
+                    return texMeta->libraryFile;
+                }
+            }
+        }
+    }
+    return {};
+}
+
+bool ModuleResources::CompileAsset(Castor::AssetMeta& meta) {
+    std::filesystem::path libBase(libraryRoot);
+    std::error_code ec;
+    std::filesystem::create_directories(libBase / "Textures", ec);
+    std::filesystem::create_directories(libBase / "Meshes", ec);
+    std::filesystem::create_directories(libBase / "Models", ec);
+
+    std::string hexUID = Castor::UUID::ToHexString(meta.uid);
+
+    if (meta.type == Castor::ResourceType::Texture) {
+        std::filesystem::path outCtex = (libBase / "Textures" / (hexUID + ".ctex")).lexically_normal();
+        if (!Castor::TextureImporter::ExportFromFile(meta.assetPath, outCtex.string(), meta.textureOptions)) {
+            return false;
+        }
+        meta.libraryFile = outCtex.generic_string();
+        meta.sourceTimestamp = Castor::AssetMetaSerializer::GetFileTimestamp(meta.assetPath);
+        return true;
+    }
+
+    if (meta.type == Castor::ResourceType::Mesh) {
+        std::filesystem::path outCmesh = (libBase / "Meshes" / (hexUID + ".cmesh")).lexically_normal();
+        std::filesystem::copy_file(meta.assetPath, outCmesh, std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) {
+            LOG("[ModuleResources Error] Failed copying .cmesh '{}' to '{}': {}",
+                meta.assetPath, outCmesh.string(), ec.message());
+            return false;
+        }
+        meta.libraryFile = outCmesh.generic_string();
+        meta.sourceTimestamp = Castor::AssetMetaSerializer::GetFileTimestamp(meta.assetPath);
+        return true;
+    }
+
+    if (meta.type == Castor::ResourceType::Model) {
+        std::string resolvedTexCtex = ResolveModelDiffuseTextureCtex(meta.assetPath);
+        return Castor::ModelImporter::ExportWithMeta(meta, libraryRoot, resolvedTexCtex);
+    }
+
+    return false;
+}
+
+void ModuleResources::RegisterMetaResources(const Castor::AssetMeta& meta) {
+    if (!meta.IsValid()) return;
+
+    if (meta.type == Castor::ResourceType::Texture) {
+        auto existing = GetTextureResource(meta.uid);
+        if (!existing) {
+            existing = std::make_shared<Castor::ResourceTexture>(meta.uid);
+            resources[meta.uid] = existing;
+        }
+        existing->SetAssetsFile(meta.assetPath);
+        existing->SetLibraryFile(meta.libraryFile);
+        existing->SetName(std::filesystem::path(meta.assetPath).filename().string());
+
+        pathToUID[NormalizePath(meta.assetPath)] = meta.uid;
+        if (!meta.libraryFile.empty()) {
+            libraryToUID[NormalizePath(meta.libraryFile)] = meta.uid;
+        }
+    } else if (meta.type == Castor::ResourceType::Mesh) {
+        auto existing = GetMeshResource(meta.uid);
+        if (!existing) {
+            existing = std::make_shared<Castor::ResourceMesh>(meta.uid);
+            resources[meta.uid] = existing;
+        }
+        existing->SetAssetsFile(meta.assetPath);
+        existing->SetLibraryFile(meta.libraryFile);
+        existing->SetName(std::filesystem::path(meta.assetPath).stem().string());
+
+        pathToUID[NormalizePath(meta.assetPath)] = meta.uid;
+        if (!meta.libraryFile.empty()) {
+            libraryToUID[NormalizePath(meta.libraryFile)] = meta.uid;
+        }
+    } else if (meta.type == Castor::ResourceType::Model) {
+        if (!meta.libraryFile.empty()) {
+            libraryToUID[NormalizePath(meta.libraryFile)] = meta.uid;
+        }
+        for (size_t i = 0; i < meta.subMeshes.size(); ++i) {
+            const auto& sm = meta.subMeshes[i];
+            if (sm.uid == Castor::INVALID_UID) continue;
+
+            auto existing = GetMeshResource(sm.uid);
+            if (!existing) {
+                existing = std::make_shared<Castor::ResourceMesh>(sm.uid);
+                resources[sm.uid] = existing;
+            }
+            std::string subKey = std::format("{}#Mesh_{}", meta.assetPath, i);
+            existing->SetAssetsFile(meta.assetPath);
+            existing->SetLibraryFile(sm.libraryFile);
+            existing->SetName(sm.name.empty() ? std::format("Mesh_{}", i) : sm.name);
+
+            pathToUID[NormalizePath(subKey)] = sm.uid;
+            if (!sm.libraryFile.empty()) {
+                libraryToUID[NormalizePath(sm.libraryFile)] = sm.uid;
+            }
+        }
+    }
+}
+
+bool ModuleResources::ImportAsset(const std::string& assetPath, bool forceRecompile) {
+    if (!std::filesystem::exists(assetPath) || std::filesystem::is_directory(assetPath)) {
+        return false;
+    }
+
+    Castor::ResourceType detectedType = Castor::AssetMetaSerializer::DetectAssetType(assetPath);
+    if (detectedType == Castor::ResourceType::Unknown) {
+        return false;
+    }
+
+    std::string normAsset = std::filesystem::path(assetPath).lexically_normal().generic_string();
+    std::string metaPath = Castor::AssetMetaSerializer::GetMetaPath(normAsset);
+
+    Castor::AssetMeta meta;
+    bool metaExisted = std::filesystem::exists(metaPath);
+    if (metaExisted) {
+        if (!Castor::AssetMetaSerializer::Load(metaPath, meta)) {
+            metaExisted = false;
+        }
+    }
+
+    if (!metaExisted) {
+        meta = Castor::AssetMeta{};
+        meta.uid = Castor::UUID::Generate();
+        meta.type = detectedType;
+        meta.assetPath = normAsset;
+        meta.sourceTimestamp = 0;
+        forceRecompile = true;
+    } else {
+        meta.assetPath = normAsset;
+        if (meta.type == Castor::ResourceType::Unknown) {
+            meta.type = detectedType;
+        }
+    }
+
+    bool needsCompile = forceRecompile || NeedsCompilation(meta, normAsset);
+    if (needsCompile) {
+        if (!CompileAsset(meta)) {
+            LOG("[ModuleResources Error] Compilation failed for asset '{}'", normAsset);
+            return false;
+        }
+        Castor::AssetMetaSerializer::Save(meta, metaPath);
+    }
+
+    assetMetas[NormalizePath(normAsset)] = meta;
+    RegisterMetaResources(meta);
+    return true;
+}
+
+bool ModuleResources::ReimportAsset(const std::string& assetPath) {
+    if (!ImportAsset(assetPath, true)) {
+        return false;
+    }
+
+    // If any associated resource is currently loaded in GPU memory, reload it cleanly
+    if (const auto* meta = FindAssetMeta(assetPath)) {
+        if (meta->type == Castor::ResourceType::Texture) {
+            if (auto texRes = GetTextureResource(meta->uid)) {
+                if (texRes->IsLoadedInMemory() || texRes->GetReferenceCount() > 0) {
+                    texRes->UnloadFromMemory();
+                    texRes->LoadInMemory();
+                }
+            }
+        } else if (meta->type == Castor::ResourceType::Model) {
+            for (const auto& sm : meta->subMeshes) {
+                if (auto meshRes = GetMeshResource(sm.uid)) {
+                    if (meshRes->IsLoadedInMemory() || meshRes->GetReferenceCount() > 0) {
+                        meshRes->UnloadFromMemory();
+                        meshRes->LoadInMemory();
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
+bool ModuleResources::UpdateAssetMeta(const Castor::AssetMeta& updatedMeta, bool reimport) {
+    if (!updatedMeta.IsValid() || updatedMeta.assetPath.empty()) return false;
+
+    std::string metaPath = Castor::AssetMetaSerializer::GetMetaPath(updatedMeta.assetPath);
+    if (!Castor::AssetMetaSerializer::Save(updatedMeta, metaPath)) {
+        return false;
+    }
+    assetMetas[NormalizePath(updatedMeta.assetPath)] = updatedMeta;
+
+    if (reimport) {
+        return ReimportAsset(updatedMeta.assetPath);
+    }
+    return true;
+}
+
+AssetSyncReport ModuleResources::SyncAssets() {
+    AssetSyncReport report;
+
+    std::error_code ec;
+    std::filesystem::create_directories(libraryRoot, ec);
+    std::filesystem::create_directories(std::filesystem::path(libraryRoot) / "Meshes", ec);
+    std::filesystem::create_directories(std::filesystem::path(libraryRoot) / "Textures", ec);
+    std::filesystem::create_directories(std::filesystem::path(libraryRoot) / "Models", ec);
+
+    if (!std::filesystem::exists(assetsRoot, ec)) {
+        LOG("[ModuleResources Warning] Assets directory '{}' does not exist; creating empty directory.", assetsRoot);
+        std::filesystem::create_directories(assetsRoot, ec);
+        lastSyncReport = report;
+        return report;
+    }
+
+    LOG("[ModuleResources] Scanning '{}' and syncing '{}'...", assetsRoot, libraryRoot);
+
+    std::vector<std::string> textureFiles;
+    std::vector<std::string> meshFiles;
+    std::vector<std::string> modelFiles;
+
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(assetsRoot, ec)) {
+        if (ec || !entry.is_regular_file()) continue;
+
+        std::filesystem::path p = entry.path();
+        std::string ext = p.extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+        if (ext == ".meta") continue;
+
+        Castor::ResourceType type = Castor::AssetMetaSerializer::DetectAssetType(p.string());
+        if (type == Castor::ResourceType::Unknown) continue;
+
+        ++report.scannedFiles;
+        std::string normalizedFile = p.lexically_normal().generic_string();
+
+        if (type == Castor::ResourceType::Texture) {
+            textureFiles.push_back(normalizedFile);
+        } else if (type == Castor::ResourceType::Mesh) {
+            meshFiles.push_back(normalizedFile);
+        } else if (type == Castor::ResourceType::Model) {
+            modelFiles.push_back(normalizedFile);
+        }
+    }
+
+    auto processAssetList = [&](const std::vector<std::string>& files) {
+        for (const auto& file : files) {
+            std::string metaPath = Castor::AssetMetaSerializer::GetMetaPath(file);
+            bool metaExisted = std::filesystem::exists(metaPath);
+
+            Castor::AssetMeta existingMeta;
+            bool needCompile = true;
+            if (metaExisted && Castor::AssetMetaSerializer::Load(metaPath, existingMeta)) {
+                needCompile = NeedsCompilation(existingMeta, file);
+            }
+
+            if (!metaExisted) {
+                ++report.newMetasCreated;
+            }
+
+            if (ImportAsset(file, false)) {
+                if (needCompile) {
+                    ++report.compiledAssets;
+                } else {
+                    ++report.upToDateAssets;
+                }
+            } else {
+                ++report.failedAssets;
+            }
+        }
+    };
+
+    // Compile Textures & standalone Meshes before Models so Model manifests link to valid .ctex binaries
+    processAssetList(textureFiles);
+    processAssetList(meshFiles);
+    processAssetList(modelFiles);
+
+    lastSyncReport = report;
+    LOG("[ModuleResources] Sync complete: {} scanned | {} new .meta | {} compiled -> Library | {} up-to-date | {} failed",
+        report.scannedFiles, report.newMetasCreated, report.compiledAssets, report.upToDateAssets, report.failedAssets);
+
+    return report;
+}
+
+AssetSyncReport ModuleResources::RegenerateLibrary() {
+    LOG("[ModuleResources] Regenerating '{}' from '{}' + .meta files...", libraryRoot, assetsRoot);
+    std::error_code ec;
+    std::filesystem::remove_all(libraryRoot, ec);
+    return SyncAssets();
+}
+
 std::shared_ptr<Castor::ResourceTexture> ModuleResources::GetOrLoadTexture(const std::string& filePath) {
     if (filePath.empty()) return nullptr;
 
     std::string key = NormalizePath(filePath);
-    auto it = pathToUID.find(key);
-    if (it != pathToUID.end()) {
-        if (auto existing = GetTextureResource(it->second)) {
+    Castor::UID foundUID = FindUIDByPath(filePath);
+    if (foundUID == Castor::INVALID_UID) {
+        foundUID = FindUIDByLibraryPath(filePath);
+    }
+    if (foundUID != Castor::INVALID_UID) {
+        if (auto existing = GetTextureResource(foundUID)) {
             if (!existing->IsLoadedInMemory()) {
                 existing->LoadInMemory();
             }
@@ -120,9 +481,12 @@ std::shared_ptr<Castor::ResourceMesh> ModuleResources::GetOrLoadMesh(const std::
     if (filePath.empty()) return nullptr;
 
     std::string key = NormalizePath(filePath);
-    auto it = pathToUID.find(key);
-    if (it != pathToUID.end()) {
-        if (auto existing = GetMeshResource(it->second)) {
+    Castor::UID foundUID = FindUIDByPath(filePath);
+    if (foundUID == Castor::INVALID_UID) {
+        foundUID = FindUIDByLibraryPath(filePath);
+    }
+    if (foundUID != Castor::INVALID_UID) {
+        if (auto existing = GetMeshResource(foundUID)) {
             if (!existing->IsLoadedInMemory()) {
                 existing->LoadInMemory();
             }
@@ -174,6 +538,7 @@ std::shared_ptr<Castor::ResourceMesh> ModuleResources::GetOrRegisterMesh(const s
     res->SetAssetsFile(keyOrPath);
     if (!libraryPath.empty()) {
         res->SetLibraryFile(libraryPath);
+        libraryToUID[NormalizePath(libraryPath)] = uid;
     }
     res->SetProceduralPrimitive(kind);
     if (mesh) {
@@ -196,23 +561,12 @@ std::shared_ptr<Castor::ResourceMesh> ModuleResources::GetOrCreateProceduralMesh
     std::shared_ptr<Mesh> created;
 
     switch (kind) {
-        case Castor::ProceduralPrimitiveKind::CubeIndexed:
-            key = "Primitive::CubeIndexed";
-            break;
-        case Castor::ProceduralPrimitiveKind::CubeArrays:
-            key = "Primitive::CubeArrays";
-            break;
-        case Castor::ProceduralPrimitiveKind::Sphere:
-            key = "Primitive::Sphere";
-            break;
-        case Castor::ProceduralPrimitiveKind::Pyramid:
-            key = "Primitive::Pyramid";
-            break;
-        case Castor::ProceduralPrimitiveKind::Cylinder:
-            key = "Primitive::Cylinder";
-            break;
-        default:
-            return nullptr;
+        case Castor::ProceduralPrimitiveKind::CubeIndexed: key = "Primitive::CubeIndexed"; break;
+        case Castor::ProceduralPrimitiveKind::CubeArrays:  key = "Primitive::CubeArrays";  break;
+        case Castor::ProceduralPrimitiveKind::Sphere:      key = "Primitive::Sphere";      break;
+        case Castor::ProceduralPrimitiveKind::Pyramid:     key = "Primitive::Pyramid";     break;
+        case Castor::ProceduralPrimitiveKind::Cylinder:    key = "Primitive::Cylinder";    break;
+        default: return nullptr;
     }
 
     if (Castor::UID existingUID = FindUIDByPath(key); existingUID != Castor::INVALID_UID) {
@@ -291,14 +645,47 @@ bool ModuleResources::RemoveResource(Castor::UID uid) {
     }
 
     for (auto pIt = pathToUID.begin(); pIt != pathToUID.end(); ) {
-        if (pIt->second == uid) {
-            pIt = pathToUID.erase(pIt);
-        } else {
-            ++pIt;
-        }
+        if (pIt->second == uid) pIt = pathToUID.erase(pIt);
+        else ++pIt;
+    }
+    for (auto lIt = libraryToUID.begin(); lIt != libraryToUID.end(); ) {
+        if (lIt->second == uid) lIt = libraryToUID.erase(lIt);
+        else ++lIt;
     }
     resources.erase(it);
     return true;
+}
+
+bool ModuleResources::DeleteAssetAndLibrary(const std::string& assetPath) {
+    std::string normKey = NormalizePath(assetPath);
+    std::error_code ec;
+
+    if (const auto* meta = FindAssetMeta(assetPath)) {
+        if (!meta->libraryFile.empty() && std::filesystem::exists(meta->libraryFile, ec)) {
+            std::filesystem::remove(meta->libraryFile, ec);
+        }
+        for (const auto& sm : meta->subMeshes) {
+            if (!sm.libraryFile.empty() && std::filesystem::exists(sm.libraryFile, ec)) {
+                std::filesystem::remove(sm.libraryFile, ec);
+            }
+            if (sm.uid != Castor::INVALID_UID) {
+                RemoveResource(sm.uid);
+            }
+        }
+        if (meta->uid != Castor::INVALID_UID) {
+            RemoveResource(meta->uid);
+        }
+        assetMetas.erase(normKey);
+    }
+
+    std::string metaPath = Castor::AssetMetaSerializer::GetMetaPath(assetPath);
+    if (std::filesystem::exists(metaPath, ec)) {
+        std::filesystem::remove(metaPath, ec);
+    }
+    if (std::filesystem::exists(assetPath, ec)) {
+        return std::filesystem::remove(assetPath, ec);
+    }
+    return false;
 }
 
 size_t ModuleResources::GetLoadedResourceCount() const {

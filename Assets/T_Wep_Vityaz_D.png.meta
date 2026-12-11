@@ -1,0 +1,10 @@
+version=1
+uuid=601F7E573DCC5D89
+type=Texture
+assetPath=Assets/T_Wep_Vityaz_D.png
+libraryFile=Library/Textures/601F7E573DCC5D89.ctex
+sourceTimestamp=134381180909529375
+tex.generateMipmaps=true
+tex.flipVertical=false
+tex.linearFilter=true
+tex.repeatWrap=true

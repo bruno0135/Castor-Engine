@@ -1,0 +1,15 @@
+version=1
+uuid=F5200E61D9159E7F
+type=Model
+assetPath=Assets/test_cube.obj
+libraryFile=Library/Models/F5200E61D9159E7F.cmodel
+sourceTimestamp=134380837538167002
+model.importScale=1
+model.flipUVs=false
+model.genSmoothNormals=true
+model.joinIdenticalVertices=true
+model.importTextures=true
+subMeshCount=1
+subMesh.0.uid=5B4AE18B05E8102C
+subMesh.0.name=TestCube
+subMesh.0.libraryFile=Library/Meshes/5B4AE18B05E8102C.cmesh

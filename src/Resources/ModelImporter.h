@@ -9,6 +9,8 @@ struct LoadedModel;
 
 namespace Castor {
 
+    struct AssetMeta;
+
     struct ModelExportInfo {
         std::string modelFilePath;
         std::vector<std::string> meshFilePaths;
@@ -28,6 +30,11 @@ namespace Castor {
                                      const std::string& outputDir,
                                      bool flipUVs = false,
                                      ModelExportInfo* outInfo = nullptr);
+
+        // Compile model asset into Library/ using .meta import options and persistent sub-mesh UUIDs
+        static bool ExportWithMeta(AssetMeta& meta,
+                                   const std::string& libraryRoot,
+                                   const std::string& resolvedDiffuseCtex = "");
 
         // Save an already-loaded model + relative/output mesh & texture paths into .cmodel
         static bool Save(const LoadedModel& model,

@@ -1124,6 +1124,37 @@ void ModuleEditor::RenderInspectorPanel() {
                 if (ImGui::Button("Exportar DDS (.dds)")) {
                     Castor::TextureImporter::ExportToDDS(path, std::format("Library/Textures/{}.dds", stem));
                 }
+
+                if (App && App->resources) {
+                    if (Castor::AssetMeta* meta = App->resources->FindAssetMetaMutable(path)) {
+                        if (meta->type == Castor::ResourceType::Texture) {
+                            ImGui::Spacing();
+                            ImGui::Separator();
+                            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Opciones de Importacion (.meta):");
+                            ImGui::Checkbox("Generar Mipmaps##meta", &meta->textureOptions.generateMipmaps);
+                            ImGui::Checkbox("Invertir Vertical (Flip Y)##meta", &meta->textureOptions.flipVertical);
+                            ImGui::Checkbox("Filtro Lineal (vs Nearest)##meta", &meta->textureOptions.linearFilter);
+                            ImGui::Checkbox("Wrap Repeat (vs Clamp)##meta", &meta->textureOptions.repeatWrap);
+                            if (ImGui::Button("Guardar .meta y Reimportar")) {
+                                Castor::AssetMeta copyMeta = *meta;
+                                if (App->resources->UpdateAssetMeta(copyMeta, true)) {
+                                    if (auto reloadedRes = App->resources->GetTextureResource(copyMeta.uid)) {
+                                        std::function<void(GameObject*)> refreshTexComps = [&](GameObject* go) {
+                                            if (!go) return;
+                                            if (auto* tc = go->GetComponent<ComponentTexture>()) {
+                                                if (tc->GetResourceUID() == copyMeta.uid) {
+                                                    tc->SetResource(reloadedRes);
+                                                }
+                                            }
+                                            for (const auto& ch : go->GetChildren()) refreshTexComps(ch.get());
+                                        };
+                                        refreshTexComps(App->GetRootGameObject());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     } else {
@@ -2252,10 +2283,12 @@ void ModuleEditor::RenderResourcesPanel() {
     size_t loadedCount = App->resources->GetLoadedResourceCount();
     uint32_t totalRefs = App->resources->GetTotalReferenceCount();
 
+    const AssetSyncReport& syncRep = App->resources->GetLastSyncReport();
     ImGui::TextColored(ImVec4(0.38f, 0.65f, 0.98f, 1.0f), "Resource Manager");
     ImGui::SameLine();
-    ImGui::Text("| Registrados: %zu | En Memoria: %zu | Referencias Vivas: %u",
-                totalCount, loadedCount, totalRefs);
+    ImGui::Text("| Registrados: %zu | En Memoria: %zu | Referencias Vivas: %u | Sync (/Assets): %zu escaneados, %zu nuevos .meta, %zu compilados",
+                totalCount, loadedCount, totalRefs,
+                syncRep.scannedFiles, syncRep.newMetasCreated, syncRep.compiledAssets);
 
     static int typeFilter = 0; // 0 = All, 1 = Mesh, 2 = Texture
     static char searchBuf[128] = "";
@@ -2267,6 +2300,14 @@ void ModuleEditor::RenderResourcesPanel() {
     ImGui::RadioButton("Mallas", &typeFilter, 1); ImGui::SameLine();
     ImGui::RadioButton("Texturas", &typeFilter, 2); ImGui::SameLine();
 
+    if (ImGui::Button("Escanear /Assets")) {
+        App->resources->SyncAssets();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Regenerar /Library")) {
+        App->resources->RegenerateLibrary();
+    }
+    ImGui::SameLine();
     if (ImGui::Button("Liberar Sin Uso (0 Refs)")) {
         App->resources->UnloadUnusedResources();
     }

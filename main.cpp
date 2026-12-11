@@ -3,6 +3,7 @@
 #include "Resources/MeshImporter.h"
 #include "Resources/TextureImporter.h"
 #include "Resources/ModelImporter.h"
+#include "Resources/AssetMeta.h"
 #include "Resources/UUID.h"
 #include "Renderer/TextureLoader.h"
 #include "Scene/GameObject.h"
@@ -219,7 +220,9 @@ static int RunResourceManagerTests() {
 
     // Instantiate a real Application object? Wait: Application::Init creates full window/editor.
     // Instead, allocate a minimal Application-like global or test ModuleResources directly + verify App==nullptr safe path AND full path!
+    std::filesystem::create_directories(testDir / "EmptyAssets", ec);
     ModuleResources resMgr;
+    resMgr.SetRootDirectories((testDir / "EmptyAssets").string(), (testDir / "EmptyLibrary").string());
     resMgr.Init();
 
     // Test deduplication: loading same texture path twice yields same UID & single resource in memory
@@ -321,6 +324,137 @@ static int RunResourceManagerTests() {
     return 0;
 }
 
+static int RunMetaAndLibraryTests() {
+    std::cout << "=== Running .meta & /Library Regeneration Tests ===\n";
+
+    std::string bakerFbx = "Assets/BakerHouse.fbx";
+    std::string bakerPng = "Assets/Baker_house.png";
+    if (!std::filesystem::exists(bakerFbx)) {
+        bakerFbx = "../../Assets/BakerHouse.fbx";
+        bakerPng = "../../Assets/Baker_house.png";
+    }
+    if (!std::filesystem::exists(bakerFbx) || !std::filesystem::exists(bakerPng)) {
+        std::cerr << "[FAIL] BakerHouse.fbx or Baker_house.png not found for .meta test\n";
+        return 1;
+    }
+
+    std::filesystem::path testRoot = std::filesystem::temp_directory_path() / "castor_meta_test";
+    std::filesystem::path assetsDir = testRoot / "Assets";
+    std::filesystem::path libraryDir = testRoot / "Library";
+    std::error_code ec;
+    std::filesystem::remove_all(testRoot, ec);
+    std::filesystem::create_directories(assetsDir, ec);
+
+    std::filesystem::copy_file(bakerFbx, assetsDir / "BakerHouse.fbx", std::filesystem::copy_options::overwrite_existing);
+    std::filesystem::copy_file(bakerPng, assetsDir / "Baker_house.png", std::filesystem::copy_options::overwrite_existing);
+
+    ModuleResources resMgr;
+    resMgr.SetRootDirectories(assetsDir.string(), libraryDir.string());
+
+    // 1. Initial scan: should detect 2 new assets, create 2 .meta files, compile 2 assets into /Library
+    AssetSyncReport r1 = resMgr.SyncAssets();
+    if (r1.scannedFiles != 2 || r1.newMetasCreated != 2 || r1.compiledAssets != 2 || r1.failedAssets != 0) {
+        std::cerr << "[FAIL] Initial SyncAssets mismatch (scanned=" << r1.scannedFiles
+                  << ", newMeta=" << r1.newMetasCreated
+                  << ", compiled=" << r1.compiledAssets
+                  << ", failed=" << r1.failedAssets << ")\n";
+        return 1;
+    }
+
+    std::string pngMetaPath = (assetsDir / "Baker_house.png.meta").string();
+    std::string fbxMetaPath = (assetsDir / "BakerHouse.fbx.meta").string();
+    if (!std::filesystem::exists(pngMetaPath) || !std::filesystem::exists(fbxMetaPath)) {
+        std::cerr << "[FAIL] Expected .meta files were not created\n";
+        return 1;
+    }
+
+    Castor::AssetMeta pngMeta, fbxMeta;
+    if (!Castor::AssetMetaSerializer::Load(pngMetaPath, pngMeta) ||
+        !Castor::AssetMetaSerializer::Load(fbxMetaPath, fbxMeta)) {
+        std::cerr << "[FAIL] Failed parsing generated .meta files\n";
+        return 1;
+    }
+    if (!std::filesystem::exists(pngMeta.libraryFile) ||
+        !std::filesystem::exists(fbxMeta.libraryFile) ||
+        fbxMeta.subMeshes.size() != 2) {
+        std::cerr << "[FAIL] Compiled /Library binaries missing after initial sync\n";
+        return 1;
+    }
+    for (const auto& sm : fbxMeta.subMeshes) {
+        if (!std::filesystem::exists(sm.libraryFile)) {
+            std::cerr << "[FAIL] Missing subMesh binary: " << sm.libraryFile << "\n";
+            return 1;
+        }
+    }
+    std::cout << "[PASS] Initial /Assets scan created .meta files and compiled /Library OK\n";
+
+    // 2. Second scan without changes: 0 new .meta, 0 compiled, 2 up-to-date
+    AssetSyncReport r2 = resMgr.SyncAssets();
+    if (r2.newMetasCreated != 0 || r2.compiledAssets != 0 || r2.upToDateAssets != 2) {
+        std::cerr << "[FAIL] Incremental cache hit check failed (compiled=" << r2.compiledAssets
+                  << ", upToDate=" << r2.upToDateAssets << ")\n";
+        return 1;
+    }
+    std::cout << "[PASS] Incremental SyncAssets skipped up-to-date assets OK\n";
+
+    // 3. Delete entire /Library folder and regenerate 100% preserving exact UUIDs
+    std::filesystem::remove_all(libraryDir, ec);
+    if (std::filesystem::exists(libraryDir)) {
+        std::cerr << "[FAIL] Failed deleting /Library for regeneration test\n";
+        return 1;
+    }
+
+    AssetSyncReport r3 = resMgr.SyncAssets();
+    if (r3.newMetasCreated != 0 || r3.compiledAssets != 2 || r3.failedAssets != 0) {
+        std::cerr << "[FAIL] Library regeneration after deletion failed (compiled=" << r3.compiledAssets
+                  << ", failed=" << r3.failedAssets << ")\n";
+        return 1;
+    }
+
+    Castor::AssetMeta pngMetaAfter, fbxMetaAfter;
+    Castor::AssetMetaSerializer::Load(pngMetaPath, pngMetaAfter);
+    Castor::AssetMetaSerializer::Load(fbxMetaPath, fbxMetaAfter);
+    if (pngMetaAfter.uid != pngMeta.uid || fbxMetaAfter.uid != fbxMeta.uid ||
+        fbxMetaAfter.subMeshes.size() != fbxMeta.subMeshes.size() ||
+        fbxMetaAfter.subMeshes[0].uid != fbxMeta.subMeshes[0].uid ||
+        fbxMetaAfter.subMeshes[1].uid != fbxMeta.subMeshes[1].uid) {
+        std::cerr << "[FAIL] UUIDs changed during /Library regeneration!\n";
+        return 1;
+    }
+    if (!std::filesystem::exists(pngMetaAfter.libraryFile) ||
+        !std::filesystem::exists(fbxMetaAfter.libraryFile) ||
+        !std::filesystem::exists(fbxMetaAfter.subMeshes[0].libraryFile) ||
+        !std::filesystem::exists(fbxMetaAfter.subMeshes[1].libraryFile)) {
+        std::cerr << "[FAIL] Regenerated /Library files missing!\n";
+        return 1;
+    }
+    std::cout << "[PASS] Full /Library deletion & 100% regeneration with identical UUIDs OK\n";
+
+    // 4. Modify import options in .meta and reimport
+    pngMetaAfter.textureOptions.flipVertical = true;
+    pngMetaAfter.textureOptions.generateMipmaps = false;
+    if (!resMgr.UpdateAssetMeta(pngMetaAfter, true)) {
+        std::cerr << "[FAIL] UpdateAssetMeta + Reimport failed\n";
+        return 1;
+    }
+
+    int tw = 0, th = 0, tbpp = 0;
+    std::vector<uint8_t> tpixels;
+    Castor::TextureImportOptions topts;
+    if (!Castor::TextureImporter::LoadRaw(pngMetaAfter.libraryFile, tw, th, tbpp, tpixels, topts) ||
+        !topts.flipVertical || topts.generateMipmaps) {
+        std::cerr << "[FAIL] Reimported .ctex did not reflect updated .meta options\n";
+        return 1;
+    }
+    std::cout << "[PASS] .meta import options persisted and applied on Reimport OK\n";
+
+    resMgr.CleanUp();
+    TextureLoader::CleanUp();
+    std::filesystem::remove_all(testRoot, ec);
+    std::cout << "=== All .meta & /Library Tests PASSED ===\n";
+    return 0;
+}
+
 int main(int argc, char* argv[]) {
     for (int i = 1; i < argc; ++i) {
         std::string arg(argv[i]);
@@ -329,6 +463,9 @@ int main(int argc, char* argv[]) {
         }
         if (arg == "--test-resources") {
             return RunResourceManagerTests();
+        }
+        if (arg == "--test-meta") {
+            return RunMetaAndLibraryTests();
         }
     }
 
