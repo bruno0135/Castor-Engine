@@ -170,6 +170,71 @@ UpdateStatus ModuleEditor::PreUpdate() {
     return UPDATE_CONTINUE;
 }
 
+namespace {
+    bool AssignMeshUIDToGameObject(GameObject* go, Castor::UID meshUID) {
+        if (!go || meshUID == Castor::INVALID_UID || !App || !App->resources) return false;
+        auto resMesh = App->resources->GetMeshResource(meshUID);
+        if (!resMesh) return false;
+
+        auto* mc = go->GetComponent<ComponentMesh>();
+        if (!mc) mc = go->AddComponent<ComponentMesh>();
+        mc->SetResource(resMesh);
+        if (App->scene) {
+            App->scene->UpdateGameObject(go);
+        }
+        LOG("[Drag & Drop] Assigned Mesh '{}' (UID: {}) to '{}'",
+            resMesh->GetName(), Castor::UUID::ToHexString(meshUID), go->GetName());
+        return true;
+    }
+
+    bool AssignTextureUIDToGameObject(GameObject* go, Castor::UID texUID, bool applyToChildren = false) {
+        if (!go || texUID == Castor::INVALID_UID || !App || !App->resources) return false;
+        auto resTex = App->resources->GetTextureResource(texUID);
+        if (!resTex) return false;
+
+        auto applyOne = [&](GameObject* target) {
+            auto* tc = target->GetComponent<ComponentTexture>();
+            if (!tc) tc = target->AddComponent<ComponentTexture>();
+            tc->SetResource(resTex);
+            tc->useCheckerboard = false;
+        };
+
+        applyOne(go);
+        if (applyToChildren) {
+            std::function<void(GameObject*)> walk = [&](GameObject* obj) {
+                for (const auto& ch : obj->GetChildren()) {
+                    if (ch->GetComponent<ComponentTexture>() || ch->GetComponent<ComponentMesh>()) {
+                        applyOne(ch.get());
+                    }
+                    walk(ch.get());
+                }
+            };
+            walk(go);
+        }
+
+        if (App->render) {
+            App->render->activeTexture = resTex->GetTexture();
+            App->render->textureEnabled = true;
+            if (App->render->textureMode == ModuleRender::TextureMode::None) {
+                App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
+            }
+        }
+        LOG("[Drag & Drop] Assigned Texture '{}' (UID: {}) to '{}'",
+            resTex->GetName(), Castor::UUID::ToHexString(texUID), go->GetName());
+        return true;
+    }
+
+    bool AssignModelAssetToMeshSlot(GameObject* go, Castor::UID modelUID) {
+        if (!go || modelUID == Castor::INVALID_UID || !App || !App->resources) return false;
+        for (const auto& [key, meta] : App->resources->GetAllAssetMetas()) {
+            (void)key;
+            if (meta.uid == modelUID && !meta.subMeshes.empty()) {
+                return AssignMeshUIDToGameObject(go, meta.subMeshes.front().uid);
+            }
+        }
+        return false;
+    }
+} // namespace
 UpdateStatus ModuleEditor::Update() {
     // Registro  de FPS y tiempo por frame (ms)
     float currentFPS = ImGui::GetIO().Framerate;
@@ -186,6 +251,7 @@ UpdateStatus ModuleEditor::Update() {
     if (showConfiguration) RenderConfigurationPanel();
     if (showConsole)       RenderConsolePanel();
     if (showResources)     RenderResourcesPanel();
+    if (showAssets)        RenderAssetsPanel();
     if (showAbout)         RenderAboutModal();
 
     return UPDATE_CONTINUE;
@@ -222,10 +288,10 @@ void ModuleEditor::RenderDockspace() {
         static bool versionChecked = false;
         if (!versionChecked) {
             versionChecked = true;
-            if (!std::filesystem::exists("imgui_layout_v4.flag")) {
+            if (!std::filesystem::exists("imgui_layout_v5.flag")) {
                 shouldRebuild = true;
                 FILE* f = nullptr;
-                fopen_s(&f, "imgui_layout_v4.flag", "w");
+                fopen_s(&f, "imgui_layout_v5.flag", "w");
                 if (f) fclose(f);
             }
         }
@@ -245,6 +311,7 @@ void ModuleEditor::RenderDockspace() {
             ImGui::DockBuilderDockWindow("Inspector", dockRight);
             ImGui::DockBuilderDockWindow("Configuration", dockRight);
             ImGui::DockBuilderDockWindow("Console Log", dockBottom);
+            ImGui::DockBuilderDockWindow("Assets", dockBottom);
             ImGui::DockBuilderDockWindow("Resources", dockBottom);
 
             ImGui::DockBuilderFinish(dockspaceId);
@@ -270,6 +337,7 @@ void ModuleEditor::RenderDockspace() {
             ImGui::MenuItem("Hierarchy", nullptr, &showHierarchy);
             ImGui::MenuItem("Inspector", nullptr, &showInspector);
             ImGui::MenuItem("Configuration", nullptr, &showConfiguration);
+            ImGui::MenuItem("Assets", nullptr, &showAssets);
             ImGui::MenuItem("Resources", nullptr, &showResources);
             ImGui::Separator();
             if (ImGui::BeginMenu("Modo de Ventana")) {
@@ -294,6 +362,7 @@ void ModuleEditor::RenderDockspace() {
                 showHierarchy = true;
                 showInspector = true;
                 showConfiguration = true;
+                showAssets = true;
                 showResources = true;
                 showConsole = true;
             }
@@ -464,6 +533,33 @@ void ModuleEditor::RenderViewportPanel() {
         GLuint texId = fbo->GetTextureID();
         if (texId != 0) {
             ImGui::Image((ImTextureID)(intptr_t)texId, viewSize, ImVec2(0, 1), ImVec2(1, 0));
+
+            if (ImGui::BeginDragDropTarget()) {
+                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_MODEL")) {
+                    const char* assetPathCStr = static_cast<const char*>(payload->Data);
+                    if (assetPathCStr && App && App->modelLoader) {
+                        App->modelLoader->LoadModel(assetPathCStr);
+                    }
+                }
+                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_MESH")) {
+                    Castor::UID meshUID = *static_cast<const Castor::UID*>(payload->Data);
+                    if (App && App->resources && App->GetRootGameObject()) {
+                        if (auto resMesh = App->resources->GetMeshResource(meshUID)) {
+                            std::string goName = resMesh->GetName().empty() ? "MeshObject" : resMesh->GetName();
+                            GameObject* go = App->GetRootGameObject()->CreateChild(goName);
+                            AssignMeshUIDToGameObject(go, meshUID);
+                            App->SetSelectedGameObject(go);
+                        }
+                    }
+                }
+                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_TEXTURE")) {
+                    Castor::UID texUID = *static_cast<const Castor::UID*>(payload->Data);
+                    if (GameObject* sel = App ? App->GetSelectedGameObject() : nullptr) {
+                        AssignTextureUIDToGameObject(sel, texUID, true);
+                    }
+                }
+                ImGui::EndDragDropTarget();
+            }
         }
 
         bool hovered = ImGui::IsItemHovered();
@@ -927,6 +1023,34 @@ void ModuleEditor::RenderInspectorPanel() {
     ComponentMesh* meshComp = selected->GetComponent<ComponentMesh>();
     if (meshComp) {
         if (ImGui::CollapsingHeader("Mesh", ImGuiTreeNodeFlags_DefaultOpen)) {
+            // Drag & Drop Slot for Mesh
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.24f, 0.34f, 1.0f));
+            std::string meshSlotLabel = std::format("Slot Malla: {}  [Arrastra Malla aqui]##MeshDropSlot",
+                                                    meshComp->GetMeshName().empty() ? "(Vacio)" : meshComp->GetMeshName());
+            ImGui::Button(meshSlotLabel.c_str(), ImVec2(-1.0f, 28.0f));
+            ImGui::PopStyleColor();
+            if (ImGui::BeginDragDropTarget()) {
+                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_MESH")) {
+                    Castor::UID meshUID = *static_cast<const Castor::UID*>(payload->Data);
+                    AssignMeshUIDToGameObject(selected, meshUID);
+                }
+                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_MODEL")) {
+                    const char* modelPath = static_cast<const char*>(payload->Data);
+                    if (modelPath && App && App->resources) {
+                        if (const auto* meta = App->resources->FindAssetMeta(modelPath)) {
+                            if (!meta->subMeshes.empty()) {
+                                AssignMeshUIDToGameObject(selected, meta->subMeshes.front().uid);
+                            }
+                        }
+                    }
+                }
+                ImGui::EndDragDropTarget();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Arrastra una malla (.cmesh o sub-malla de modelo) desde la ventana Assets.");
+            }
+            ImGui::Spacing();
+
             ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Estadisticas de la Malla:");
             ImGui::BulletText("Mesh Name: %s", meshComp->GetMeshName().c_str());
             ImGui::BulletText("Vertices:  %zu", meshComp->GetVertexCount());
@@ -1060,6 +1184,25 @@ void ModuleEditor::RenderInspectorPanel() {
     if (texComp) {
         if (ImGui::CollapsingHeader("Texture", ImGuiTreeNodeFlags_DefaultOpen)) {
             const std::string& path = texComp->GetPath();
+
+            // Drag & Drop Slot for Texture
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.22f, 0.16f, 1.0f));
+            std::string texFileName = path.empty() ? "(Sin Textura)" : std::filesystem::path(path).filename().string();
+            std::string texSlotLabel = std::format("Slot Textura: {}  [Arrastra Textura aqui]##TexDropSlot", texFileName);
+            ImGui::Button(texSlotLabel.c_str(), ImVec2(-1.0f, 28.0f));
+            ImGui::PopStyleColor();
+            if (ImGui::BeginDragDropTarget()) {
+                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_TEXTURE")) {
+                    Castor::UID texUID = *static_cast<const Castor::UID*>(payload->Data);
+                    AssignTextureUIDToGameObject(selected, texUID, false);
+                }
+                ImGui::EndDragDropTarget();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Arrastra una textura desde la ventana Assets para aplicarla.");
+            }
+            ImGui::Spacing();
+
             ImGui::BulletText("Ruta:       %s", path.empty() ? "(Sin ruta / En memoria)" : path.c_str());
             ImGui::BulletText("Tamano:     %d x %d px", texComp->GetWidth(), texComp->GetHeight());
             if (auto resTex = texComp->GetResource()) {
@@ -1379,9 +1522,36 @@ void ModuleEditor::RenderInspectorPanel() {
         }
     }
 
-    // ================= ADD COMPONENT BUTTON =================
+    // ================= UNIVERSAL ASSET DROP ZONE =================
     ImGui::Spacing();
     ImGui::Separator();
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.20f, 0.26f, 1.0f));
+    ImGui::Button("Arrastra Malla o Textura de Assets aqui##InspectorAssetDrop", ImVec2(-1.0f, 30.0f));
+    ImGui::PopStyleColor();
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_MESH")) {
+            Castor::UID meshUID = *static_cast<const Castor::UID*>(payload->Data);
+            AssignMeshUIDToGameObject(selected, meshUID);
+        }
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_MODEL")) {
+            const char* modelPath = static_cast<const char*>(payload->Data);
+            if (modelPath && App && App->resources) {
+                if (const auto* meta = App->resources->FindAssetMeta(modelPath)) {
+                    if (!meta->subMeshes.empty()) {
+                        AssignMeshUIDToGameObject(selected, meta->subMeshes.front().uid);
+                    }
+                }
+            }
+        }
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_TEXTURE")) {
+            Castor::UID texUID = *static_cast<const Castor::UID*>(payload->Data);
+            AssignTextureUIDToGameObject(selected, texUID, !selected->GetChildren().empty());
+        }
+        ImGui::EndDragDropTarget();
+    }
+
+    // ================= ADD COMPONENT BUTTON =================
+    ImGui::Spacing();
     if (ImGui::Button("+ Add Component")) {
         ImGui::OpenPopup("AddComponentPopup");
     }
@@ -2163,6 +2333,336 @@ void ModuleEditor::RenderConfigurationPanel() {
     ImGui::End();
 }
 
+
+void ModuleEditor::RenderAssetsFolderTree(const std::string& dirPath) {
+    std::error_code ec;
+    if (!std::filesystem::exists(dirPath, ec) || !std::filesystem::is_directory(dirPath, ec)) return;
+
+    std::filesystem::path p(dirPath);
+    std::string label = p.filename().string();
+    if (label.empty()) label = dirPath;
+
+    std::vector<std::string> subDirs;
+    for (const auto& entry : std::filesystem::directory_iterator(p, ec)) {
+        if (!ec && entry.is_directory()) {
+            subDirs.push_back(entry.path().lexically_normal().generic_string());
+        }
+    }
+    std::sort(subDirs.begin(), subDirs.end());
+
+    std::string normThis = p.lexically_normal().generic_string();
+    bool isSelected = (currentAssetsDir == normThis);
+
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+    if (isSelected) flags |= ImGuiTreeNodeFlags_Selected;
+    if (subDirs.empty()) flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+    if (normThis == App->resources->GetAssetsDirectory()) flags |= ImGuiTreeNodeFlags_DefaultOpen;
+
+    bool opened = ImGui::TreeNodeEx(normThis.c_str(), flags, "[DIR] %s", label.c_str());
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+        currentAssetsDir = normThis;
+        selectedAssetPath.clear();
+    }
+
+    if (opened && !subDirs.empty()) {
+        for (const auto& sub : subDirs) {
+            RenderAssetsFolderTree(sub);
+        }
+        ImGui::TreePop();
+    }
+}
+
+void ModuleEditor::RenderAssetsPanel() {
+    if (!ImGui::Begin("Assets", &showAssets)) {
+        ImGui::End();
+        return;
+    }
+
+    if (!App || !App->resources) {
+        ImGui::TextDisabled("Resource Manager no disponible.");
+        ImGui::End();
+        return;
+    }
+
+    const std::string& assetsRoot = App->resources->GetAssetsDirectory();
+    std::error_code ec;
+    if (currentAssetsDir.empty() || !std::filesystem::exists(currentAssetsDir, ec)) {
+        currentAssetsDir = std::filesystem::path(assetsRoot).lexically_normal().generic_string();
+    }
+
+    // Toolbar
+    std::string normRoot = std::filesystem::path(assetsRoot).lexically_normal().generic_string();
+    bool canGoUp = (currentAssetsDir != normRoot);
+    if (!canGoUp) ImGui::BeginDisabled();
+    if (ImGui::Button("Subir (..)")) {
+        currentAssetsDir = std::filesystem::path(currentAssetsDir).parent_path().lexically_normal().generic_string();
+        selectedAssetPath.clear();
+    }
+    if (!canGoUp) ImGui::EndDisabled();
+
+    ImGui::SameLine();
+    ImGui::TextColored(ImVec4(0.38f, 0.65f, 0.98f, 1.0f), "%s", currentAssetsDir.c_str());
+
+    ImGui::SameLine();
+    static char assetSearch[128] = "";
+    ImGui::SetNextItemWidth(190.0f);
+    ImGui::InputTextWithHint("##AssetSearch", "Buscar asset...", assetSearch, IM_ARRAYSIZE(assetSearch));
+
+    static bool showMetaFiles = false;
+    ImGui::SameLine();
+    ImGui::Checkbox("Mostrar .meta", &showMetaFiles);
+
+    ImGui::SameLine();
+    if (ImGui::Button("Refrescar")) {
+        App->resources->SyncAssets();
+    }
+
+    bool canDeleteSel = (!selectedAssetPath.empty() && selectedAssetPath != normRoot &&
+                         std::filesystem::exists(selectedAssetPath, ec));
+    ImGui::SameLine();
+    if (!canDeleteSel) ImGui::BeginDisabled();
+    if (ImGui::Button("Eliminar Asset")) {
+        pendingDeleteAssetPath = selectedAssetPath;
+        ImGui::OpenPopup("Confirmar Eliminacion##Assets");
+    }
+    if (!canDeleteSel) ImGui::EndDisabled();
+
+    ImGui::Separator();
+
+    // Two-pane layout: Folder Tree (Left) + File Explorer (Right)
+    float treeWidth = 220.0f;
+    ImGui::BeginChild("AssetsFolderTree", ImVec2(treeWidth, 0.0f), true);
+    RenderAssetsFolderTree(assetsRoot);
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+
+    ImGui::BeginChild("AssetsFileList", ImVec2(0.0f, 0.0f), true);
+
+    std::vector<std::filesystem::directory_entry> dirs;
+    std::vector<std::filesystem::directory_entry> files;
+
+    if (std::filesystem::exists(currentAssetsDir, ec)) {
+        for (const auto& entry : std::filesystem::directory_iterator(currentAssetsDir, ec)) {
+            if (ec) continue;
+            if (entry.is_directory()) {
+                dirs.push_back(entry);
+            } else if (entry.is_regular_file()) {
+                std::string ext = entry.path().extension().string();
+                std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+                if (!showMetaFiles && ext == ".meta") continue;
+                files.push_back(entry);
+            }
+        }
+    }
+
+    std::sort(dirs.begin(), dirs.end(), [](const auto& a, const auto& b) {
+        return a.path().filename().string() < b.path().filename().string();
+    });
+    std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) {
+        return a.path().filename().string() < b.path().filename().string();
+    });
+
+    std::string searchLower = assetSearch;
+    std::transform(searchLower.begin(), searchLower.end(), searchLower.begin(), ::tolower);
+
+    // 1. Subdirectories
+    for (const auto& d : dirs) {
+        std::string fullPath = d.path().lexically_normal().generic_string();
+        std::string name = d.path().filename().string();
+        if (!searchLower.empty()) {
+            std::string nl = name;
+            std::transform(nl.begin(), nl.end(), nl.begin(), ::tolower);
+            if (nl.find(searchLower) == std::string::npos) continue;
+        }
+
+        bool isSel = (selectedAssetPath == fullPath);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.85f, 0.45f, 1.0f));
+        if (ImGui::Selectable(std::format("[DIR]  {}", name).c_str(), isSel, ImGuiSelectableFlags_AllowDoubleClick)) {
+            selectedAssetPath = fullPath;
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                currentAssetsDir = fullPath;
+                selectedAssetPath.clear();
+            }
+        }
+        ImGui::PopStyleColor();
+    }
+
+    // 2. Files + Drag & Drop + Context Menu
+    for (const auto& f : files) {
+        std::string fullPath = f.path().lexically_normal().generic_string();
+        std::string name = f.path().filename().string();
+        if (!searchLower.empty()) {
+            std::string nl = name;
+            std::transform(nl.begin(), nl.end(), nl.begin(), ::tolower);
+            if (nl.find(searchLower) == std::string::npos) continue;
+        }
+
+        std::string ext = f.path().extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+
+        const Castor::AssetMeta* meta = App->resources->FindAssetMeta(fullPath);
+        Castor::ResourceType resType = meta ? meta->type : Castor::AssetMetaSerializer::DetectAssetType(fullPath);
+
+        const char* badge = "[FILE]";
+        ImVec4 color(0.75f, 0.78f, 0.82f, 1.0f);
+        if (resType == Castor::ResourceType::Model) {
+            badge = "[MODEL]";
+            color = ImVec4(0.45f, 0.85f, 1.0f, 1.0f);
+        } else if (resType == Castor::ResourceType::Mesh) {
+            badge = "[MESH]";
+            color = ImVec4(0.40f, 0.95f, 0.75f, 1.0f);
+        } else if (resType == Castor::ResourceType::Texture) {
+            badge = "[TEX]";
+            color = ImVec4(1.0f, 0.75f, 0.35f, 1.0f);
+        } else if (ext == ".meta") {
+            badge = "[META]";
+            color = ImVec4(0.55f, 0.58f, 0.65f, 1.0f);
+        }
+
+        ImGui::PushID(fullPath.c_str());
+
+        bool isSel = (selectedAssetPath == fullPath);
+        ImGui::PushStyleColor(ImGuiCol_Text, color);
+        std::string rowLabel = std::format("{} {}", badge, name);
+        bool clicked = ImGui::Selectable(rowLabel.c_str(), isSel, ImGuiSelectableFlags_AllowDoubleClick);
+        ImGui::PopStyleColor();
+
+        if (clicked) {
+            selectedAssetPath = fullPath;
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                if (resType == Castor::ResourceType::Model && App->modelLoader) {
+                    App->modelLoader->LoadModel(fullPath);
+                } else if (resType == Castor::ResourceType::Mesh && App->modelLoader) {
+                    App->modelLoader->LoadModel(fullPath);
+                } else if (resType == Castor::ResourceType::Texture && meta) {
+                    if (GameObject* selGO = App->GetSelectedGameObject()) {
+                        AssignTextureUIDToGameObject(selGO, meta->uid, true);
+                    }
+                }
+            }
+        }
+
+        // Drag & Drop Source from Assets Explorer
+        if (ext != ".meta" && ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+            if (resType == Castor::ResourceType::Texture && meta) {
+                Castor::UID texUID = meta->uid;
+                ImGui::SetDragDropPayload("ASSET_TEXTURE", &texUID, sizeof(Castor::UID));
+                ImGui::Text("Textura: %s", name.c_str());
+            } else if (resType == Castor::ResourceType::Mesh && meta) {
+                Castor::UID meshUID = meta->uid;
+                ImGui::SetDragDropPayload("ASSET_MESH", &meshUID, sizeof(Castor::UID));
+                ImGui::Text("Malla: %s", name.c_str());
+            } else if (resType == Castor::ResourceType::Model) {
+                ImGui::SetDragDropPayload("ASSET_MODEL", fullPath.c_str(), fullPath.size() + 1);
+                ImGui::Text("Modelo: %s", name.c_str());
+            }
+            ImGui::EndDragDropSource();
+        }
+
+        if (ImGui::IsItemHovered() && meta) {
+            ImGui::BeginTooltip();
+            ImGui::Text("Archivo: %s", fullPath.c_str());
+            ImGui::Text("UUID:    %s", Castor::UUID::ToHexString(meta->uid).c_str());
+            ImGui::Text("Library: %s", meta->libraryFile.empty() ? "(N/A)" : meta->libraryFile.c_str());
+            if (!meta->subMeshes.empty()) {
+                ImGui::Text("Sub-mallas: %zu", meta->subMeshes.size());
+            }
+            ImGui::EndTooltip();
+        }
+
+        // Context Menu (Load, Assign, Reimport, Delete)
+        if (ImGui::BeginPopupContextItem()) {
+            selectedAssetPath = fullPath;
+            if (resType == Castor::ResourceType::Model && ImGui::MenuItem("Cargar en Escena")) {
+                if (App->modelLoader) App->modelLoader->LoadModel(fullPath);
+            }
+            if (resType == Castor::ResourceType::Texture && meta) {
+                GameObject* selGO = App->GetSelectedGameObject();
+                if (selGO && ImGui::MenuItem("Aplicar al GameObject Seleccionado")) {
+                    AssignTextureUIDToGameObject(selGO, meta->uid, true);
+                }
+            }
+            if (resType == Castor::ResourceType::Mesh && meta) {
+                GameObject* selGO = App->GetSelectedGameObject();
+                if (selGO && ImGui::MenuItem("Asignar Malla al Seleccionado")) {
+                    AssignMeshUIDToGameObject(selGO, meta->uid);
+                }
+            }
+            if (ext != ".meta" && ImGui::MenuItem("Reimportar (.meta -> /Library)")) {
+                App->resources->ReimportAsset(fullPath);
+            }
+            ImGui::Separator();
+            if (ext != ".meta" && ImGui::MenuItem("Eliminar Archivo (+ /Library)")) {
+                pendingDeleteAssetPath = fullPath;
+            }
+            ImGui::EndPopup();
+        }
+
+        // Show sub-meshes inside a Model as draggable mesh items!
+        if (resType == Castor::ResourceType::Model && meta && !meta->subMeshes.empty()) {
+            ImGui::Indent(20.0f);
+            for (size_t smIdx = 0; smIdx < meta->subMeshes.size(); ++smIdx) {
+                const auto& sm = meta->subMeshes[smIdx];
+                if (sm.uid == Castor::INVALID_UID) continue;
+
+                ImGui::PushID(static_cast<int>(smIdx));
+                std::string subLabel = std::format("[SUB-MESH] {}", sm.name.empty() ? std::format("Mesh_{}", smIdx) : sm.name);
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.95f, 0.75f, 0.90f));
+                ImGui::Selectable(subLabel.c_str(), false);
+                ImGui::PopStyleColor();
+
+                if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+                    Castor::UID subUID = sm.uid;
+                    ImGui::SetDragDropPayload("ASSET_MESH", &subUID, sizeof(Castor::UID));
+                    ImGui::Text("Malla: %s (%s)", sm.name.c_str(), name.c_str());
+                    ImGui::EndDragDropSource();
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Arrastra esta malla hacia el slot Mesh del Inspector.\nUID: %s\nLibrary: %s",
+                                      Castor::UUID::ToHexString(sm.uid).c_str(), sm.libraryFile.c_str());
+                }
+                ImGui::PopID();
+            }
+            ImGui::Unindent(20.0f);
+        }
+
+        ImGui::PopID();
+    }
+
+    ImGui::EndChild();
+
+    // Open confirmation popup when deletion was requested from context menu
+    if (!pendingDeleteAssetPath.empty() && !ImGui::IsPopupOpen("Confirmar Eliminacion##Assets")) {
+        ImGui::OpenPopup("Confirmar Eliminacion##Assets");
+    }
+
+    if (ImGui::BeginPopupModal("Confirmar Eliminacion##Assets", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "Deseas eliminar permanentemente este archivo?");
+        ImGui::Spacing();
+        ImGui::BulletText("Asset: %s", pendingDeleteAssetPath.c_str());
+        ImGui::TextWrapped("Tambien se eliminaran su archivo .meta y sus binarios compilados asociados en /Library.");
+        ImGui::Spacing();
+        ImGui::Separator();
+
+        if (ImGui::Button("Eliminar definitivamente", ImVec2(180.0f, 0.0f))) {
+            App->resources->DeleteAssetAndLibrary(pendingDeleteAssetPath);
+            if (selectedAssetPath == pendingDeleteAssetPath) {
+                selectedAssetPath.clear();
+            }
+            pendingDeleteAssetPath.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancelar", ImVec2(100.0f, 0.0f))) {
+            pendingDeleteAssetPath.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    ImGui::End();
+}
 void ModuleEditor::RenderConsolePanel() {
     ImGui::Begin("Console Log", &showConsole);
 

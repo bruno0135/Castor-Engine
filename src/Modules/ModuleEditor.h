@@ -28,6 +28,8 @@ private:
     void RenderConfigurationPanel();
     void RenderConsolePanel();
     void RenderResourcesPanel();
+    void RenderAssetsPanel();
+    void RenderAssetsFolderTree(const std::string& dirPath);
     void RenderAboutModal();
 
     GameObject* CreatePrimitiveObject(const std::string& name, Castor::ProceduralPrimitiveKind kind, GameObject* parent = nullptr);
@@ -48,7 +50,13 @@ private:
     bool showViewport = true;
     bool showConsole = true;
     bool showResources = true;
+    bool showAssets = true;
     bool showAbout = false;
     bool autoScrollConsole = true;
     bool isCleanedUp = false;
+
+    // Assets browser state
+    std::string currentAssetsDir;
+    std::string selectedAssetPath;
+    std::string pendingDeleteAssetPath;
 };

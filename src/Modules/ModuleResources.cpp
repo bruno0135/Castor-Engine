@@ -1,4 +1,8 @@
 #include "Modules/ModuleResources.h"
+#include "Core/Application.h"
+#include "Scene/GameObject.h"
+#include "Scene/ComponentMesh.h"
+#include "Scene/ComponentTexture.h"
 #include "Resources/MeshImporter.h"
 #include "Resources/TextureImporter.h"
 #include "Resources/ModelImporter.h"
@@ -8,6 +12,7 @@
 #include <assimp/scene.h>
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 
 ModuleResources::ModuleResources() = default;
 
@@ -658,32 +663,90 @@ bool ModuleResources::RemoveResource(Castor::UID uid) {
 
 bool ModuleResources::DeleteAssetAndLibrary(const std::string& assetPath) {
     std::string normKey = NormalizePath(assetPath);
+    std::string metaPath = Castor::AssetMetaSerializer::GetMetaPath(assetPath);
     std::error_code ec;
 
+    Castor::AssetMeta metaCopy;
+    bool hasMeta = false;
     if (const auto* meta = FindAssetMeta(assetPath)) {
-        if (!meta->libraryFile.empty() && std::filesystem::exists(meta->libraryFile, ec)) {
-            std::filesystem::remove(meta->libraryFile, ec);
+        metaCopy = *meta;
+        hasMeta = true;
+    } else if (std::filesystem::exists(metaPath, ec)) {
+        hasMeta = Castor::AssetMetaSerializer::Load(metaPath, metaCopy);
+    }
+
+    auto detachSceneUID = [&](Castor::UID uid) {
+        if (uid == Castor::INVALID_UID || !App || !App->GetRootGameObject()) return;
+        std::function<void(GameObject*)> walk = [&](GameObject* go) {
+            if (!go) return;
+            if (auto* mc = go->GetComponent<ComponentMesh>()) {
+                if (mc->GetResourceUID() == uid) {
+                    mc->SetMesh(nullptr);
+                }
+            }
+            if (auto* tc = go->GetComponent<ComponentTexture>()) {
+                if (tc->GetResourceUID() == uid) {
+                    tc->SetTexture(nullptr);
+                }
+            }
+            for (const auto& ch : go->GetChildren()) {
+                walk(ch.get());
+            }
+        };
+        walk(App->GetRootGameObject());
+    };
+
+    if (hasMeta) {
+        if (!metaCopy.libraryFile.empty() && std::filesystem::exists(metaCopy.libraryFile, ec)) {
+            std::filesystem::remove(metaCopy.libraryFile, ec);
+            LOG("[ModuleResources] Deleted Library binary: '{}'", metaCopy.libraryFile);
         }
-        for (const auto& sm : meta->subMeshes) {
+        for (const auto& sm : metaCopy.subMeshes) {
+            detachSceneUID(sm.uid);
             if (!sm.libraryFile.empty() && std::filesystem::exists(sm.libraryFile, ec)) {
                 std::filesystem::remove(sm.libraryFile, ec);
+                LOG("[ModuleResources] Deleted Library sub-mesh: '{}'", sm.libraryFile);
             }
             if (sm.uid != Castor::INVALID_UID) {
                 RemoveResource(sm.uid);
             }
         }
-        if (meta->uid != Castor::INVALID_UID) {
-            RemoveResource(meta->uid);
+        detachSceneUID(metaCopy.uid);
+        if (metaCopy.uid != Castor::INVALID_UID) {
+            RemoveResource(metaCopy.uid);
         }
         assetMetas.erase(normKey);
     }
 
-    std::string metaPath = Castor::AssetMetaSerializer::GetMetaPath(assetPath);
     if (std::filesystem::exists(metaPath, ec)) {
         std::filesystem::remove(metaPath, ec);
+        LOG("[ModuleResources] Deleted .meta: '{}'", metaPath);
     }
+
     if (std::filesystem::exists(assetPath, ec)) {
-        return std::filesystem::remove(assetPath, ec);
+        if (std::filesystem::is_directory(assetPath, ec)) {
+            std::vector<std::string> children;
+            for (const auto& entry : std::filesystem::directory_iterator(assetPath, ec)) {
+                if (!ec) {
+                    children.push_back(entry.path().lexically_normal().generic_string());
+                }
+            }
+            for (const auto& child : children) {
+                std::string ext = std::filesystem::path(child).extension().string();
+                std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+                if (ext != ".meta") {
+                    DeleteAssetAndLibrary(child);
+                }
+            }
+            std::filesystem::remove_all(assetPath, ec);
+            LOG("[ModuleResources] Deleted directory and associated Library entries: '{}'", assetPath);
+            return !std::filesystem::exists(assetPath, ec);
+        }
+        bool removed = std::filesystem::remove(assetPath, ec);
+        if (removed) {
+            LOG("[ModuleResources] Deleted asset: '{}'", assetPath);
+        }
+        return removed;
     }
     return false;
 }

@@ -448,6 +448,25 @@ static int RunMetaAndLibraryTests() {
     }
     std::cout << "[PASS] .meta import options persisted and applied on Reimport OK\n";
 
+    // 5. Delete asset from /Assets and verify its .meta and ALL /Library binaries are destroyed
+    std::string bakerAssetPath = (assetsDir / "BakerHouse.fbx").lexically_normal().generic_string();
+    std::string deletedCmodel = fbxMetaAfter.libraryFile;
+    std::string deletedCmesh0 = fbxMetaAfter.subMeshes[0].libraryFile;
+    std::string deletedCmesh1 = fbxMetaAfter.subMeshes[1].libraryFile;
+    if (!resMgr.DeleteAssetAndLibrary(bakerAssetPath)) {
+        std::cerr << "[FAIL] DeleteAssetAndLibrary returned false\n";
+        return 1;
+    }
+    if (std::filesystem::exists(bakerAssetPath) ||
+        std::filesystem::exists(fbxMetaPath) ||
+        std::filesystem::exists(deletedCmodel) ||
+        std::filesystem::exists(deletedCmesh0) ||
+        std::filesystem::exists(deletedCmesh1)) {
+        std::cerr << "[FAIL] Asset, .meta, or /Library binary survived DeleteAssetAndLibrary!\n";
+        return 1;
+    }
+    std::cout << "[PASS] DeleteAssetAndLibrary removed /Assets file, .meta, and /Library binaries OK\n";
+
     resMgr.CleanUp();
     TextureLoader::CleanUp();
     std::filesystem::remove_all(testRoot, ec);
