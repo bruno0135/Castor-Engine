@@ -16,6 +16,7 @@
 #include "Scene/ComponentTexture.h"
 #include "Scene/CameraComponent.h"
 #include "Scene/Octree.h"
+#include "Scene/SceneSerializer.h"
 #include "Renderer/DebugDraw.h"
 #include "Resources/MeshImporter.h"
 #include "Resources/TextureImporter.h"
@@ -253,6 +254,17 @@ UpdateStatus ModuleEditor::Update() {
     if (showResources)     RenderResourcesPanel();
     if (showAssets)        RenderAssetsPanel();
     if (showAbout)         RenderAboutModal();
+    RenderSaveSceneAsPopup();
+
+    // Ctrl+S: guardar escena actual (Ctrl+Shift+S: guardar como)
+    ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
+        if (io.KeyShift || !App->scene || App->scene->GetCurrentScenePath().empty()) {
+            openSaveSceneAsPopup = true;
+        } else {
+            App->scene->SaveScene();
+        }
+    }
 
     return UPDATE_CONTINUE;
 }
@@ -323,6 +335,42 @@ void ModuleEditor::RenderDockspace() {
 
     if (ImGui::BeginMenuBar()) {
         if (ImGui::BeginMenu("File")) {
+            if (App->scene) {
+                const std::string& scenePath = App->scene->GetCurrentScenePath();
+                ImGui::TextDisabled("Escena: %s", scenePath.empty() ? "(sin guardar)" : scenePath.c_str());
+                ImGui::Separator();
+
+                if (ImGui::MenuItem("New Scene")) {
+                    App->scene->RequestNewScene();
+                }
+                if (ImGui::MenuItem("Save Scene", "Ctrl+S")) {
+                    if (scenePath.empty()) {
+                        openSaveSceneAsPopup = true;
+                    } else {
+                        App->scene->SaveScene();
+                    }
+                }
+                if (ImGui::MenuItem("Save Scene As...", "Ctrl+Shift+S")) {
+                    openSaveSceneAsPopup = true;
+                }
+                if (ImGui::BeginMenu("Load Scene")) {
+                    const auto sceneFiles = ModuleScene::ListSceneFiles();
+                    if (sceneFiles.empty()) {
+                        ImGui::TextDisabled("No hay escenas en %s", ModuleScene::SCENES_DIRECTORY);
+                    }
+                    for (const auto& file : sceneFiles) {
+                        const std::string label = std::filesystem::path(file).stem().string();
+                        if (ImGui::MenuItem(label.c_str(), nullptr, file == scenePath)) {
+                            App->scene->RequestLoadScene(file);
+                        }
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetTooltip("%s", file.c_str());
+                        }
+                    }
+                    ImGui::EndMenu();
+                }
+                ImGui::Separator();
+            }
             if (ImGui::MenuItem("Exit", "Alt+F4")) {
                 SDL_Event quitEvent;
                 quitEvent.type = SDL_EVENT_QUIT;
@@ -2540,6 +2588,9 @@ void ModuleEditor::RenderAssetsPanel() {
         } else if (resType == Castor::ResourceType::Texture) {
             badge = "[TEX]";
             color = ImVec4(1.0f, 0.75f, 0.35f, 1.0f);
+        } else if (ext == SceneSerializer::SCENE_EXTENSION) {
+            badge = "[SCENE]";
+            color = ImVec4(0.85f, 0.60f, 1.0f, 1.0f);
         } else if (ext == ".meta") {
             badge = "[META]";
             color = ImVec4(0.55f, 0.58f, 0.65f, 1.0f);
@@ -2556,7 +2607,9 @@ void ModuleEditor::RenderAssetsPanel() {
         if (clicked) {
             selectedAssetPath = fullPath;
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                if (resType == Castor::ResourceType::Model && App->modelLoader) {
+                if (ext == SceneSerializer::SCENE_EXTENSION && App->scene) {
+                    App->scene->RequestLoadScene(fullPath);
+                } else if (resType == Castor::ResourceType::Model && App->modelLoader) {
                     App->modelLoader->LoadModel(fullPath);
                 } else if (resType == Castor::ResourceType::Mesh && App->modelLoader) {
                     App->modelLoader->LoadModel(fullPath);
@@ -2989,6 +3042,51 @@ void ModuleEditor::RenderResourcesPanel() {
     }
 
     ImGui::End();
+}
+
+void ModuleEditor::RenderSaveSceneAsPopup() {
+    if (openSaveSceneAsPopup) {
+        openSaveSceneAsPopup = false;
+        std::string initial = "NewScene";
+        if (App->scene && !App->scene->GetCurrentScenePath().empty()) {
+            initial = std::filesystem::path(App->scene->GetCurrentScenePath()).stem().string();
+        }
+        std::snprintf(saveSceneNameBuffer, sizeof(saveSceneNameBuffer), "%s", initial.c_str());
+        ImGui::OpenPopup("Save Scene As");
+    }
+
+    if (ImGui::BeginPopupModal("Save Scene As", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("Nombre de la escena (se guarda en %s):", ModuleScene::SCENES_DIRECTORY);
+        if (ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+        }
+        const bool submitted = ImGui::InputText("##SceneName", saveSceneNameBuffer, sizeof(saveSceneNameBuffer),
+                                                ImGuiInputTextFlags_EnterReturnsTrue);
+
+        const std::string name = saveSceneNameBuffer;
+        const bool validName = !name.empty() && name.find_first_of("\\/:*?\"<>|") == std::string::npos;
+        if (!validName) {
+            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "Nombre no valido");
+        } else {
+            const std::string path = ModuleScene::MakeScenePath(name);
+            std::error_code ec;
+            ImGui::TextDisabled("%s%s", path.c_str(), std::filesystem::exists(path, ec) ? "  (se sobrescribira)" : "");
+        }
+
+        ImGui::BeginDisabled(!validName);
+        if (ImGui::Button("Guardar", ImVec2(120.0f, 0.0f)) || (submitted && validName)) {
+            if (App->scene) {
+                App->scene->SaveScene(ModuleScene::MakeScenePath(name));
+            }
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Cancelar", ImVec2(120.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
 }
 
 void ModuleEditor::RenderAboutModal() {

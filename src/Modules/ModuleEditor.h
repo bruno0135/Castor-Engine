@@ -31,6 +31,7 @@ private:
     void RenderAssetsPanel();
     void RenderAssetsFolderTree(const std::string& dirPath);
     void RenderAboutModal();
+    void RenderSaveSceneAsPopup();
 
     GameObject* CreatePrimitiveObject(const std::string& name, Castor::ProceduralPrimitiveKind kind, GameObject* parent = nullptr);
     GameObject* CreatePrimitiveObject(const std::string& name, std::shared_ptr<class Mesh> mesh, GameObject* parent = nullptr);
@@ -59,4 +60,8 @@ private:
     std::string currentAssetsDir;
     std::string selectedAssetPath;
     std::string pendingDeleteAssetPath;
+
+    // Scene save/load UI state
+    bool openSaveSceneAsPopup = false;
+    char saveSceneNameBuffer[128] = {};
 };

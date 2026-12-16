@@ -13,6 +13,7 @@
       ]
     },
     "glm",
+    "nlohmann-json",
     {
       "name": "imgui",
       "features": [

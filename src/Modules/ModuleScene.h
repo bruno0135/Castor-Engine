@@ -61,8 +61,29 @@ public:
     void QueueDestroy(GameObject* go);
     void ProcessDeferredActions();
 
+    // --- Scene serialization (JSON .scene files) ---
+    static constexpr const char* SCENES_DIRECTORY = "Assets/Scenes";
+    static constexpr const char* STARTUP_SCENE_NAME = "StreetEnvironment";
+
+    // Guarda la escena completa en disco. Si filePath esta vacio usa la escena actual.
+    bool SaveScene(const std::string& filePath = "");
+    // Carga inmediata: solo llamar fuera de recorridos de la jerarquia
+    bool LoadScene(const std::string& filePath);
+    // Carga diferida al inicio del siguiente frame (seguro desde la UI del editor)
+    void RequestLoadScene(const std::string& filePath);
+    // Borra todos los GameObjects de la escena (el root se conserva)
+    void ClearScene();
+    // Escena nueva vacia, diferida al inicio del siguiente frame
+    void RequestNewScene() { pendingNewScene = true; }
+
+    const std::string& GetCurrentScenePath() const { return currentScenePath; }
+    static std::string MakeScenePath(const std::string& sceneName);
+    static std::vector<std::string> ListSceneFiles();
+
 private:
     void CollectGeometryGameObjects(GameObject* go, std::vector<GameObject*>& outList) const;
+    void ResetSceneReferences();
+    void LoadStartupScene();
 
 private:
     std::unique_ptr<GameObject> rootGameObject;
@@ -76,6 +97,10 @@ private:
     std::vector<ReparentRequest> pendingReparents;
     std::vector<GameObject*> pendingDestroys;
     bool isCleanedUp = false;
+
+    std::string currentScenePath;
+    std::string pendingLoadScenePath;
+    bool pendingNewScene = false;
 
     // Last raycast selection data
     Ray lastRay;

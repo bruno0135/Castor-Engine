@@ -65,6 +65,9 @@ public:
     // Clear all loaded models and their scene GameObjects
     void ClearModels();
 
+    // La escena se ha vaciado o recargado: los GameObjects de los modelos ya no existen
+    void ForgetSceneObjects();
+
     // UV coordinates flipping
     bool GetFlipUVs() const { return flipUVs; }
     void SetFlipUVs(bool flip);

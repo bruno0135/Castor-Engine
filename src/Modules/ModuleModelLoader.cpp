@@ -41,12 +41,7 @@ bool ModuleModelLoader::Init() {
 
     LOG("====================================================================");
 
-    // Auto-load BakerHouse if available at startup
-    const std::string defaultPath = "Assets/BakerHouse.fbx";
-    if (std::filesystem::exists(defaultPath)) {
-        LOG("[ModelLoader] Auto-loading startup model: '{}'", defaultPath);
-        LoadModel(defaultPath);
-    }
+    // La escena inicial (StreetEnvironment) la carga ModuleScene::Init
 
     return true;
 }
@@ -394,6 +389,14 @@ std::shared_ptr<Mesh> ModuleModelLoader::ProcessMesh(const aiMesh* mesh, const a
         mesh->HasTextureCoords(0) ? "Yes" : "No");
 
     return createdMesh;
+}
+
+void ModuleModelLoader::ForgetSceneObjects() {
+    for (auto& model : loadedModels) {
+        if (model) {
+            model->modelGameObject = nullptr;
+        }
+    }
 }
 
 void ModuleModelLoader::ClearModels() {

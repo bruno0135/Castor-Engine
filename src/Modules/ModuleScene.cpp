@@ -4,7 +4,16 @@
 #include "Scene/ComponentMesh.h"
 #include "Scene/Octree.h"
 #include "Renderer/DebugDraw.h"
+#include "Scene/SceneSerializer.h"
+#include "Core/Application.h"
 #include "Core/Globals.h"
+#include "Modules/ModuleModelLoader.h"
+#include "Modules/ModuleRender.h"
+#include "Modules/ModuleResources.h"
+#include "Resources/AssetMeta.h"
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
 #include <functional>
 
 namespace {
@@ -31,10 +40,21 @@ bool ModuleScene::Init() {
     octree = std::make_unique<Octree>();
     isCleanedUp = false;
     LOG("ModuleScene initialized successfully with Octree.");
+
+    LoadStartupScene();
     return true;
 }
 
 UpdateStatus ModuleScene::PreUpdate() {
+    if (pendingNewScene) {
+        pendingNewScene = false;
+        ClearScene();
+    }
+    if (!pendingLoadScenePath.empty()) {
+        const std::string path = std::move(pendingLoadScenePath);
+        pendingLoadScenePath.clear();
+        LoadScene(path);
+    }
     ProcessDeferredActions();
     return UPDATE_CONTINUE;
 }
@@ -307,5 +327,165 @@ void ModuleScene::DrawDebugRay(const glm::mat4& view, const glm::mat4& projectio
         float mSize = DebugDraw::hitMarkerSize * 0.5f;
         AABB hitMarker(lastHitPoint - glm::vec3(mSize), lastHitPoint + glm::vec3(mSize));
         hitMarker.Draw(view, projection, glm::vec4(1.0f, 0.9f, 0.15f, 1.0f));
+    }
+}
+
+// -------------------------------------------------------------------------
+// Scene serialization
+// -------------------------------------------------------------------------
+namespace {
+    std::string ToLower(std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    }
+
+    // Busca en /Assets un modelo cuyo nombre (sin extension) sea modelName
+    std::string FindModelAsset(const std::string& assetsDir, const std::string& modelName) {
+        std::error_code ec;
+        if (!std::filesystem::exists(assetsDir, ec)) return {};
+
+        const std::string wanted = ToLower(modelName);
+        for (auto it = std::filesystem::recursive_directory_iterator(assetsDir, ec);
+             !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+            if (!it->is_regular_file(ec)) continue;
+            const std::filesystem::path& p = it->path();
+            if (ToLower(p.stem().string()) != wanted) continue;
+            if (Castor::AssetMetaSerializer::DetectAssetType(p.string()) == Castor::ResourceType::Model) {
+                return p.generic_string();
+            }
+        }
+        return {};
+    }
+}
+
+std::string ModuleScene::MakeScenePath(const std::string& sceneName) {
+    std::filesystem::path p(sceneName);
+    if (!p.has_parent_path()) {
+        p = std::filesystem::path(SCENES_DIRECTORY) / p;
+    }
+    if (p.extension() != SceneSerializer::SCENE_EXTENSION) {
+        p += SceneSerializer::SCENE_EXTENSION;
+    }
+    return p.generic_string();
+}
+
+std::vector<std::string> ModuleScene::ListSceneFiles() {
+    std::vector<std::string> files;
+    std::error_code ec;
+    if (!std::filesystem::exists(SCENES_DIRECTORY, ec)) return files;
+
+    for (const auto& entry : std::filesystem::directory_iterator(SCENES_DIRECTORY, ec)) {
+        if (entry.is_regular_file(ec) && entry.path().extension() == SceneSerializer::SCENE_EXTENSION) {
+            files.push_back(entry.path().generic_string());
+        }
+    }
+    std::sort(files.begin(), files.end());
+    return files;
+}
+
+void ModuleScene::ResetSceneReferences() {
+    // Todo puntero a GameObjects de la escena actual deja de ser valido
+    selectedGameObject = nullptr;
+    lastHitGO = nullptr;
+    hasLastRay = false;
+    pendingReparents.clear();
+    pendingDestroys.clear();
+
+    if (App && App->render) {
+        App->render->SetUseEditorCamera();
+    }
+    if (App && App->modelLoader) {
+        App->modelLoader->ForgetSceneObjects();
+    }
+    if (octree) {
+        octree->Clear();
+    }
+}
+
+void ModuleScene::ClearScene() {
+    if (!rootGameObject) return;
+
+    ResetSceneReferences();
+    while (rootGameObject->GetChildCount() > 0) {
+        rootGameObject->DeleteChild(rootGameObject->GetChild(rootGameObject->GetChildCount() - 1));
+    }
+    currentScenePath.clear();
+    RebuildOctree();
+    LOG("[Scene] Scene cleared.");
+}
+
+bool ModuleScene::SaveScene(const std::string& filePath) {
+    if (!rootGameObject) return false;
+
+    std::string path = filePath.empty() ? currentScenePath : filePath;
+    if (path.empty()) {
+        path = MakeScenePath("Untitled");
+    } else if (std::filesystem::path(path).extension() != SceneSerializer::SCENE_EXTENSION) {
+        path += SceneSerializer::SCENE_EXTENSION;
+    }
+
+    if (!SceneSerializer::SaveToFile(rootGameObject.get(), path)) {
+        LOG("[Scene] Error: could not save scene to '{}'", path);
+        return false;
+    }
+    currentScenePath = path;
+    return true;
+}
+
+bool ModuleScene::LoadScene(const std::string& filePath) {
+    if (!rootGameObject) return false;
+
+    std::error_code ec;
+    if (!std::filesystem::exists(filePath, ec)) {
+        LOG("[Scene] Error: scene file '{}' does not exist", filePath);
+        return false;
+    }
+
+    ResetSceneReferences();
+    const bool ok = SceneSerializer::LoadFromFile(rootGameObject.get(), filePath);
+    RebuildOctree();
+
+    if (ok) {
+        currentScenePath = filePath;
+        LOG("[Scene] Loaded scene '{}' ({} root children)", filePath, rootGameObject->GetChildCount());
+    }
+    return ok;
+}
+
+void ModuleScene::RequestLoadScene(const std::string& filePath) {
+    pendingLoadScenePath = filePath;
+}
+
+void ModuleScene::LoadStartupScene() {
+    const std::string scenePath = MakeScenePath(STARTUP_SCENE_NAME);
+
+    // 1. Escena ya guardada
+    std::error_code ec;
+    if (std::filesystem::exists(scenePath, ec)) {
+        LOG("[Scene] Auto-loading startup scene '{}'", scenePath);
+        if (LoadScene(scenePath)) return;
+    }
+
+    // 2. Primera ejecucion: importar el modelo StreetEnvironment y guardar su escena
+    std::string assetsDir = "Assets";
+    if (App && App->resources) {
+        assetsDir = App->resources->GetAssetsDirectory();
+    }
+    const std::string modelPath = FindModelAsset(assetsDir, STARTUP_SCENE_NAME);
+    if (!modelPath.empty() && App && App->modelLoader) {
+        LOG("[Scene] Startup scene not found, importing '{}'", modelPath);
+        if (App->modelLoader->LoadModel(modelPath)) {
+            RebuildOctree();
+            SaveScene(scenePath);
+            return;
+        }
+    }
+
+    // 3. Sin StreetEnvironment: comportamiento anterior (BakerHouse)
+    LOG("[Scene] Warning: '{}' not found in '{}'. Loading default model instead.", STARTUP_SCENE_NAME, assetsDir);
+    const std::string fallbackModel = "Assets/BakerHouse.fbx";
+    if (std::filesystem::exists(fallbackModel, ec) && App && App->modelLoader) {
+        App->modelLoader->LoadModel(fallbackModel);
+        RebuildOctree();
     }
 }

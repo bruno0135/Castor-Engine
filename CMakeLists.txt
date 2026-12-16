@@ -27,6 +27,7 @@ find_package(imgui CONFIG REQUIRED)
 find_package(OpenGL REQUIRED)
 find_package(assimp CONFIG REQUIRED)
 find_package(DevIL REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 
 file(GLOB_RECURSE ENGINE_SOURCES 
     "src/*.cpp"
@@ -54,6 +55,7 @@ target_link_libraries(CastorEngine PRIVATE
     assimp::assimp
     DevIL::IL
     DevIL::ILU
+    nlohmann_json::nlohmann_json
 )
 
 if(TARGET DevIL::ILUT)
