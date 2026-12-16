@@ -152,7 +152,7 @@ void ComponentTransform::RecalculateGlobalMatrix() const {
     globalDirty = false;
 }
 
-void ComponentTransform::SetLocalMatrix(const glm::mat4& mat) {
+void ComponentTransform::Decompose(const glm::mat4& mat, glm::vec3& position, glm::vec3& rotation, glm::vec3& scale) {
     position = glm::vec3(mat[3]);
 
     glm::vec3 col0 = glm::vec3(mat[0]);
@@ -177,7 +177,10 @@ void ComponentTransform::SetLocalMatrix(const glm::mat4& mat) {
     glm::vec3 radians(0.0f);
     glm::extractEulerAngleXYZ(glm::mat4(rotMat), radians.x, radians.y, radians.z);
     rotation = glm::degrees(radians);
+}
 
+void ComponentTransform::SetLocalMatrix(const glm::mat4& mat) {
+    Decompose(mat, position, rotation, scale);
     MarkDirty();
 }
 

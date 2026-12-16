@@ -40,6 +40,8 @@ public:
     const glm::mat4& GetLocalMatrix() const;
     glm::mat4 CalculateLocalMatrix() const;
     void SetLocalMatrix(const glm::mat4& matrix);
+    // Separa una matriz en posicion, rotacion (Euler XYZ en grados) y escala
+    static void Decompose(const glm::mat4& matrix, glm::vec3& outPosition, glm::vec3& outRotation, glm::vec3& outScale);
 
     // --- Global / World matrix calculation (recursive combining parent's) ---
     const glm::mat4& GetGlobalMatrix() const;

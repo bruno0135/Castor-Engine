@@ -846,6 +846,10 @@ void ModuleEditor::RenderHierarchyNode(GameObject* go, const char* searchFilter,
     std::string displayName = go->GetName();
     if (displayName.empty()) displayName = "GameObject";
 
+    if (searchFilter[0] != '\0') {
+        ImGui::SetNextItemOpen(true);
+    }
+
     bool nodeOpen = ImGui::TreeNodeEx((void*)(intptr_t)go->GetID(), flags, "%s", displayName.c_str());
 
     if (hasPushedColor) {
@@ -950,19 +954,24 @@ void ModuleEditor::RenderInspectorPanel() {
     }
 
     // ================= GAMEOBJECT HEADER =================
+    ImGui::PushID(static_cast<int>(selected->GetID()));
+    const bool isRoot = (selected == App->GetRootGameObject());
+
     bool active = selected->IsActive();
+    ImGui::BeginDisabled(isRoot);
     if (ImGui::Checkbox("##GOActive", &active)) {
         selected->SetActive(active);
     }
+    ImGui::EndDisabled();
     ImGui::SameLine();
 
     char nameBuf[128];
     strncpy_s(nameBuf, sizeof(nameBuf), selected->GetName().c_str(), sizeof(nameBuf) - 1);
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 70.0f);
     if (ImGui::InputText("##GOName", nameBuf, sizeof(nameBuf), ImGuiInputTextFlags_EnterReturnsTrue)) {
-        selected->SetName(nameBuf);
+        if (nameBuf[0] != '\0') selected->SetName(nameBuf);
     }
-    if (ImGui::IsItemDeactivatedAfterEdit()) {
+    if (ImGui::IsItemDeactivatedAfterEdit() && nameBuf[0] != '\0') {
         selected->SetName(nameBuf);
     }
     ImGui::SameLine();
@@ -989,6 +998,9 @@ void ModuleEditor::RenderInspectorPanel() {
             glm::vec3 scl = transform->GetScale();
             bool changed = false;
 
+            ImGui::BeginDisabled(isRoot);
+            ImGui::TextDisabled("Local (respecto al padre)");
+
             if (ImGui::DragFloat3("Position", &pos.x, 0.05f)) {
                 transform->SetPosition(pos);
                 changed = true;
@@ -999,7 +1011,11 @@ void ModuleEditor::RenderInspectorPanel() {
                 changed = true;
             }
 
-            if (ImGui::DragFloat3("Scale", &scl.x, 0.05f, 0.001f, 100.0f)) {
+            if (ImGui::DragFloat3("Scale", &scl.x, 0.05f)) {
+                // Una escala 0 hace la matriz no invertible y rompe el reemparentado
+                for (int i = 0; i < 3; ++i) {
+                    if (std::abs(scl[i]) < 0.001f) scl[i] = scl[i] < 0.0f ? -0.001f : 0.001f;
+                }
                 transform->SetScale(scl);
                 changed = true;
             }
@@ -1008,12 +1024,24 @@ void ModuleEditor::RenderInspectorPanel() {
                 transform->Reset();
                 changed = true;
             }
+            ImGui::EndDisabled();
+
+            glm::vec3 worldPos, worldRot, worldScl;
+            ComponentTransform::Decompose(transform->GetGlobalMatrix(), worldPos, worldRot, worldScl);
+            ImGui::Spacing();
+            ImGui::TextDisabled("Global (mundo, solo lectura)");
+            ImGui::BeginDisabled();
+            ImGui::DragFloat3("Position##World", &worldPos.x);
+            ImGui::DragFloat3("Rotation##World", &worldRot.x);
+            ImGui::DragFloat3("Scale##World", &worldScl.x);
+            ImGui::EndDisabled();
 
             if (changed && App && App->scene) {
                 App->scene->UpdateGameObject(selected);
             }
         }
     }
+    ImGui::PopID();
 
     // ================= 2. MESH COMPONENT =================
     // 
