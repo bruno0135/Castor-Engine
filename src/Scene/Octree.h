@@ -11,6 +11,12 @@
 class GameObject;
 class CameraComponent;
 
+struct OctreeQueryStats {
+    size_t nodeTests = 0;
+    size_t objectTests = 0;
+    size_t GetTotalTests() const { return nodeTests + objectTests; }
+};
+
 // ─── Octree Node ─────────────────────────────────────────────────────────────
 class OctreeNode {
 public:
@@ -28,11 +34,14 @@ public:
     // Removes a GameObject from this node or its children
     bool Remove(GameObject* go);
 
-    // Spatial queries
-    void CollectIntersections(const AABB& queryBox, std::vector<GameObject*>& outCandidates) const;
-    void CollectRay(const Ray& ray, std::vector<GameObject*>& outCandidates) const;
-    void CollectFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates) const;
-    void CollectFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates) const;
+    // Spatial queries (iterative traversal)
+    void CollectIntersections(const AABB& queryBox, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats = nullptr) const;
+    void CollectIntersections(const BoundingSphere& querySphere, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats = nullptr) const;
+    template<typename PRIMITIVE>
+    void CollectIntersections(std::vector<GameObject*>& outCandidates, const PRIMITIVE& primitive, OctreeQueryStats* stats = nullptr) const;
+    void CollectRay(const Ray& ray, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats = nullptr) const;
+    void CollectFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats = nullptr) const;
+    void CollectFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats = nullptr) const;
     void CollectAllObjects(std::vector<GameObject*>& outObjects) const;
 
     // Debug rendering
@@ -42,6 +51,9 @@ public:
     size_t GetNodeCount() const;
     size_t GetObjectCount() const;
     int GetMaxDepthReached() const;
+
+private:
+    static AABB GetObjectGlobalAABB(const GameObject* go);
 
 public:
     AABB bounds;
@@ -76,12 +88,15 @@ public:
 
     // Spatial, Ray and Frustum Culling queries
     std::vector<GameObject*> Query(const AABB& queryBox) const;
+    std::vector<GameObject*> Query(const BoundingSphere& querySphere) const;
+    template<typename PRIMITIVE>
+    void QueryIntersections(std::vector<GameObject*>& outCandidates, const PRIMITIVE& primitive, OctreeQueryStats* stats = nullptr) const;
     std::vector<GameObject*> QueryRay(const Ray& ray) const;
-    void QueryRay(const Ray& ray, std::vector<GameObject*>& outCandidates) const;
+    void QueryRay(const Ray& ray, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats = nullptr) const;
     std::vector<GameObject*> QueryFrustum(const Frustum& frustum) const;
-    void QueryFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates) const;
+    void QueryFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats = nullptr) const;
     std::vector<GameObject*> QueryFrustum(const CameraComponent* camera) const;
-    void QueryFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates) const;
+    void QueryFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats = nullptr) const;
     bool Contains(GameObject* go) const { return allObjects.find(go) != allObjects.end(); }
 
     // Debug drawing of octree wireframe boxes
@@ -105,6 +120,9 @@ public:
     int GetMaxDepthReached() const;
 
 private:
+    static AABB GetObjectGlobalAABB(const GameObject* go);
+
+private:
     void ExpandRootToFit(const AABB& objectAABB);
 
 private:
@@ -114,3 +132,44 @@ private:
     int maxDepth = 6;
     std::unordered_set<GameObject*> allObjects;
 };
+
+template<typename PRIMITIVE>
+inline void OctreeNode::CollectIntersections(std::vector<GameObject*>& outCandidates, const PRIMITIVE& primitive, OctreeQueryStats* stats) const {
+    std::vector<const OctreeNode*> stack;
+    stack.push_back(this);
+
+    while (!stack.empty()) {
+        const OctreeNode* node = stack.back();
+        stack.pop_back();
+        if (!node) continue;
+
+        if (stats) ++stats->nodeTests;
+        if (!primitive.Intersects(node->bounds)) {
+            continue;
+        }
+
+        for (GameObject* go : node->objects) {
+            if (!go) continue;
+            if (stats) ++stats->objectTests;
+            if (primitive.Intersects(GetObjectGlobalAABB(go))) {
+                outCandidates.push_back(go);
+            }
+        }
+
+        if (!node->IsLeaf()) {
+            for (int i = 0; i < 8; ++i) {
+                if (node->children[i]) {
+                    stack.push_back(node->children[i].get());
+                }
+            }
+        }
+    }
+}
+
+template<typename PRIMITIVE>
+inline void Octree::QueryIntersections(std::vector<GameObject*>& outCandidates, const PRIMITIVE& primitive, OctreeQueryStats* stats) const {
+    outCandidates.clear();
+    if (root) {
+        root->CollectIntersections(outCandidates, primitive, stats);
+    }
+}

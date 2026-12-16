@@ -16,6 +16,10 @@ OctreeNode::OctreeNode(const AABB& bounds, int depth, int maxObjects, int maxDep
 
 OctreeNode::~OctreeNode() = default;
 
+AABB OctreeNode::GetObjectGlobalAABB(const GameObject* go) {
+    return go ? go->GetGlobalAABB() : AABB();
+}
+
 bool OctreeNode::Subdivide() {
     if (!IsLeaf() || depth >= maxDepth) {
         return false;
@@ -117,79 +121,121 @@ bool OctreeNode::Remove(GameObject* go) {
     return false;
 }
 
-void OctreeNode::CollectIntersections(const AABB& queryBox, std::vector<GameObject*>& outCandidates) const {
-    if (!bounds.Intersects(queryBox)) {
-        return;
-    }
+void OctreeNode::CollectIntersections(const AABB& queryBox, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats) const {
+    std::vector<const OctreeNode*> stack;
+    stack.push_back(this);
 
-    for (GameObject* go : objects) {
-        if (go && go->GetGlobalAABB().Intersects(queryBox)) {
-            outCandidates.push_back(go);
+    while (!stack.empty()) {
+        const OctreeNode* node = stack.back();
+        stack.pop_back();
+        if (!node) continue;
+
+        if (stats) ++stats->nodeTests;
+        if (!node->bounds.Intersects(queryBox)) {
+            continue;
         }
-    }
 
-    if (!IsLeaf()) {
-        for (int i = 0; i < 8; ++i) {
-            children[i]->CollectIntersections(queryBox, outCandidates);
+        for (GameObject* go : node->objects) {
+            if (!go) continue;
+            if (stats) ++stats->objectTests;
+            if (go->GetGlobalAABB().Intersects(queryBox)) {
+                outCandidates.push_back(go);
+            }
+        }
+
+        if (!node->IsLeaf()) {
+            for (int i = 0; i < 8; ++i) {
+                if (node->children[i]) {
+                    stack.push_back(node->children[i].get());
+                }
+            }
         }
     }
 }
 
-void OctreeNode::CollectRay(const Ray& ray, std::vector<GameObject*>& outCandidates) const {
-    float tNear = 0.0f, tFar = 0.0f;
-    if (!bounds.Intersects(ray, tNear, tFar)) {
-        return;
-    }
+void OctreeNode::CollectIntersections(const BoundingSphere& querySphere, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats) const {
+    CollectIntersections<BoundingSphere>(outCandidates, querySphere, stats);
+}
 
-    for (GameObject* go : objects) {
-        if (go) {
+void OctreeNode::CollectRay(const Ray& ray, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats) const {
+    std::vector<const OctreeNode*> stack;
+    stack.push_back(this);
+
+    while (!stack.empty()) {
+        const OctreeNode* node = stack.back();
+        stack.pop_back();
+        if (!node) continue;
+
+        if (stats) ++stats->nodeTests;
+        float tNear = 0.0f, tFar = 0.0f;
+        if (!node->bounds.Intersects(ray, tNear, tFar)) {
+            continue;
+        }
+
+        for (GameObject* go : node->objects) {
+            if (!go) continue;
+            if (stats) ++stats->objectTests;
             float goNear = 0.0f, goFar = 0.0f;
             if (go->GetGlobalAABB().Intersects(ray, goNear, goFar)) {
                 outCandidates.push_back(go);
             }
         }
-    }
 
-    if (!IsLeaf()) {
-        for (int i = 0; i < 8; ++i) {
-            if (children[i]) {
-                children[i]->CollectRay(ray, outCandidates);
+        if (!node->IsLeaf()) {
+            for (int i = 0; i < 8; ++i) {
+                if (node->children[i]) {
+                    stack.push_back(node->children[i].get());
+                }
             }
         }
     }
 }
 
-void OctreeNode::CollectFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates) const {
-    // Frustum vs AABB test (hierarchical spatial culling):
-    FrustumAABBResult res = frustum.TestAABB(bounds);
-    if (res == FrustumAABBResult::Outside) {
-        // Node is completely outside: cull this entire branch!
-        return;
-    }
+void OctreeNode::CollectFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats) const {
+    std::vector<const OctreeNode*> stack;
+    stack.push_back(this);
 
-    if (res == FrustumAABBResult::Inside) {
-        // Node is completely inside: all objects in this branch are visible without further plane tests
-        CollectAllObjects(outCandidates);
-        return;
-    }
+    while (!stack.empty()) {
+        const OctreeNode* node = stack.back();
+        stack.pop_back();
+        if (!node) continue;
 
-    // Node intersects frustum boundaries: test objects directly and recurse to children
-    for (GameObject* go : objects) {
-        if (go && frustum.ContainsAABB(go->GetGlobalAABB())) {
-            outCandidates.push_back(go);
+        if (stats) ++stats->nodeTests;
+        // Frustum vs AABB test (hierarchical spatial culling):
+        FrustumAABBResult res = frustum.TestAABB(node->bounds);
+        if (res == FrustumAABBResult::Outside) {
+            // Node is completely outside: cull this entire branch!
+            continue;
         }
-    }
 
-    if (!IsLeaf()) {
-        for (int i = 0; i < 8; ++i) {
-            children[i]->CollectFrustum(frustum, outCandidates);
+        if (res == FrustumAABBResult::Inside) {
+            // Node is completely inside: all objects in this branch are visible without further plane tests
+            node->CollectAllObjects(outCandidates);
+            continue;
+        }
+
+        // Node intersects frustum boundaries: test objects directly and push children
+        for (GameObject* go : node->objects) {
+            if (!go) continue;
+            if (stats) ++stats->objectTests;
+            if (frustum.ContainsAABB(go->GetGlobalAABB())) {
+                outCandidates.push_back(go);
+            }
+        }
+
+        if (!node->IsLeaf()) {
+            for (int i = 0; i < 8; ++i) {
+                if (node->children[i]) {
+                    stack.push_back(node->children[i].get());
+                }
+            }
         }
     }
 }
 
-void OctreeNode::CollectFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates) const {
+void OctreeNode::CollectFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats) const {
     if (!camera) return;
-    CollectFrustum(camera->GetFrustum(), outCandidates);
+    CollectFrustum(camera->GetFrustum(), outCandidates, stats);
 }
 
 void OctreeNode::CollectAllObjects(std::vector<GameObject*>& outObjects) const {
@@ -381,17 +427,25 @@ std::vector<GameObject*> Octree::Query(const AABB& queryBox) const {
     return result;
 }
 
+std::vector<GameObject*> Octree::Query(const BoundingSphere& querySphere) const {
+    std::vector<GameObject*> result;
+    if (root && querySphere.radius >= 0.0f) {
+        root->CollectIntersections(querySphere, result);
+    }
+    return result;
+}
+
 std::vector<GameObject*> Octree::QueryRay(const Ray& ray) const {
     std::vector<GameObject*> result;
     QueryRay(ray, result);
     return result;
 }
 
-void Octree::QueryRay(const Ray& ray, std::vector<GameObject*>& outCandidates) const {
+void Octree::QueryRay(const Ray& ray, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats) const {
     outCandidates.clear();
     if (!root) return;
 
-    root->CollectRay(ray, outCandidates);
+    root->CollectRay(ray, outCandidates, stats);
 
     std::sort(outCandidates.begin(), outCandidates.end());
     outCandidates.erase(std::unique(outCandidates.begin(), outCandidates.end()), outCandidates.end());
@@ -403,9 +457,10 @@ std::vector<GameObject*> Octree::QueryFrustum(const Frustum& frustum) const {
     return result;
 }
 
-void Octree::QueryFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates) const {
+void Octree::QueryFrustum(const Frustum& frustum, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats) const {
+    outCandidates.clear();
     if (root) {
-        root->CollectFrustum(frustum, outCandidates);
+        root->CollectFrustum(frustum, outCandidates, stats);
     }
 }
 
@@ -415,9 +470,10 @@ std::vector<GameObject*> Octree::QueryFrustum(const CameraComponent* camera) con
     return result;
 }
 
-void Octree::QueryFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates) const {
+void Octree::QueryFrustum(const CameraComponent* camera, std::vector<GameObject*>& outCandidates, OctreeQueryStats* stats) const {
+    outCandidates.clear();
     if (root && camera) {
-        root->CollectFrustum(camera->GetFrustum(), outCandidates);
+        root->CollectFrustum(camera->GetFrustum(), outCandidates, stats);
     }
 }
 

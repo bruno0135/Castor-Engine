@@ -9,6 +9,11 @@
 #include "Scene/GameObject.h"
 #include "Scene/ComponentMesh.h"
 #include "Scene/ComponentTexture.h"
+#include "Scene/ComponentTransform.h"
+#include "Scene/Octree.h"
+#include "Renderer/PrimitiveLibrary.h"
+#include "Renderer/Frustum.h"
+#include <glm/gtc/matrix_transform.hpp>
 #include <SDL3/SDL.h>
 #include <glad/glad.h>
 #include <cassert>
@@ -474,6 +479,117 @@ static int RunMetaAndLibraryTests() {
     return 0;
 }
 
+static int RunOctreeAndStaticTests() {
+    std::cout << "=== Running Octree & Static GameObject Tests ===\n";
+
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        std::cerr << "[FAIL] SDL_Init failed: " << SDL_GetError() << "\n";
+        return 1;
+    }
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_Window* hiddenWin = SDL_CreateWindow("OctreeTest", 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+    if (!hiddenWin) {
+        std::cerr << "[FAIL] SDL_CreateWindow failed\n";
+        SDL_Quit();
+        return 1;
+    }
+    SDL_GLContext glCtx = SDL_GL_CreateContext(hiddenWin);
+    if (!glCtx || !gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress)) {
+        std::cerr << "[FAIL] OpenGL/GLAD init failed\n";
+        if (glCtx) SDL_GL_DestroyContext(glCtx);
+        SDL_DestroyWindow(hiddenWin);
+        SDL_Quit();
+        return 1;
+    }
+
+    auto cubeMesh = PrimitiveLibrary::CreateCubeIndexed(1.0f);
+    auto root = std::make_unique<GameObject>("TestRoot");
+
+    std::vector<GameObject*> staticBoxes;
+    for (int i = 0; i < 16; ++i) {
+        GameObject* box = root->CreateChild("StaticBox_" + std::to_string(i));
+        float y = (i < 8) ? -4.0f : 4.0f;
+        box->GetTransform()->SetPosition(static_cast<float>((i % 4) * 6 - 9), y, static_cast<float>(((i / 4) % 2) * 8 - 4));
+        box->AddComponent<ComponentMesh>(cubeMesh);
+        box->SetStatic(true);
+        staticBoxes.push_back(box);
+    }
+
+    GameObject* dynamicBox = root->CreateChild("DynamicBox");
+    dynamicBox->GetTransform()->SetPosition(3.0f, 0.0f, 3.0f);
+    dynamicBox->AddComponent<ComponentMesh>(cubeMesh);
+
+    // Build Octree with only static boxes (matching ModuleScene behavior)
+    Octree octree(AABB(glm::vec3(-20.0f), glm::vec3(20.0f)), 2, 5);
+    octree.Build(staticBoxes);
+
+    if (octree.GetObjectCount() != 16 || octree.GetNodeCount() <= 1 || octree.Contains(dynamicBox)) {
+        std::cerr << "[FAIL] Octree build/containment mismatch (objs=" << octree.GetObjectCount()
+                  << ", nodes=" << octree.GetNodeCount() << ")\n";
+        return 1;
+    }
+    std::cout << "[PASS] Octree subdivided (" << octree.GetNodeCount() << " nodes) with 16 static objects OK\n";
+
+    // Iterative Ray query + OctreeQueryStats (aimed at x = -9, y = -4, z = -4 row)
+    Ray ray(glm::vec3(-9.0f, -4.0f, 20.0f), glm::vec3(0.0f, 0.0f, -1.0f));
+    std::vector<GameObject*> rayHits;
+    OctreeQueryStats rayStats;
+    octree.QueryRay(ray, rayHits, &rayStats);
+    if (rayHits.empty() || rayStats.nodeTests == 0 || rayStats.objectTests >= 16) {
+        std::cerr << "[FAIL] Iterative QueryRay pruning failed (hits=" << rayHits.size()
+                  << ", nodeTests=" << rayStats.nodeTests
+                  << ", objTests=" << rayStats.objectTests << ")\n";
+        return 1;
+    }
+    std::cout << "[PASS] Iterative QueryRay pruned branches (hits=" << rayHits.size()
+              << ", nodeTests=" << rayStats.nodeTests << ", objTests=" << rayStats.objectTests << ") OK\n";
+
+    // BoundingSphere & templated CollectIntersections query
+    std::vector<GameObject*> sphereHits;
+    OctreeQueryStats sphereStats;
+    octree.QueryIntersections(sphereHits, BoundingSphere(glm::vec3(-9.0f, -4.0f, -4.0f), 1.5f), &sphereStats);
+    if (sphereHits.size() != 1 || sphereHits[0] != staticBoxes[0]) {
+        std::cerr << "[FAIL] BoundingSphere intersection query mismatch (hits=" << sphereHits.size() << ")\n";
+        return 1;
+    }
+    std::cout << "[PASS] Template QueryIntersections(BoundingSphere) OK\n";
+
+    // Frustum culling query (looking along -Z at x=-9, y=-4)
+    glm::mat4 view = glm::lookAt(glm::vec3(-9.0f, -4.0f, 5.0f), glm::vec3(-9.0f, -4.0f, -4.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    glm::mat4 proj = glm::perspective(glm::radians(45.0f), 1.0f, 0.5f, 30.0f);
+    Frustum frustum(proj * view);
+    std::vector<GameObject*> frustumHits;
+    OctreeQueryStats frustumStats;
+    octree.QueryFrustum(frustum, frustumHits, &frustumStats);
+    if (frustumHits.empty() || frustumHits.size() >= 16) {
+        std::cerr << "[FAIL] QueryFrustum culling mismatch (visible=" << frustumHits.size() << ")\n";
+        return 1;
+    }
+    std::cout << "[PASS] Iterative QueryFrustum culled off-screen static objects (visible="
+              << frustumHits.size() << "/16, tests=" << frustumStats.GetTotalTests() << ") OK\n";
+
+    // Parenting static hierarchy helpers
+    GameObject* parent = root->CreateChild("StaticParent");
+    GameObject* child = parent->CreateChild("Child");
+    parent->SetStatic(true, true);
+    if (!parent->IsStatic() || !child->IsStatic() || !child->IsStaticInHierarchy() || !parent->HasStaticDescendant()) {
+        std::cerr << "[FAIL] Static hierarchy propagation failed\n";
+        return 1;
+    }
+    std::cout << "[PASS] Static hierarchy propagation & queries OK\n";
+
+    cubeMesh.reset();
+    root.reset();
+    SDL_GL_DestroyContext(glCtx);
+    SDL_DestroyWindow(hiddenWin);
+    SDL_Quit();
+
+    std::cout << "=== All Octree & Static GameObject Tests PASSED ===\n";
+    return 0;
+}
+
 int main(int argc, char* argv[]) {
     for (int i = 1; i < argc; ++i) {
         std::string arg(argv[i]);
@@ -485,6 +601,9 @@ int main(int argc, char* argv[]) {
         }
         if (arg == "--test-meta") {
             return RunMetaAndLibraryTests();
+        }
+        if (arg == "--test-octree") {
+            return RunOctreeAndStaticTests();
         }
     }
 

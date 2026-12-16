@@ -190,6 +190,27 @@ struct AABB {
     static void CleanUpGL();
 };
 
+struct BoundingSphere {
+    glm::vec3 center{ 0.0f };
+    float radius = 0.0f;
+
+    BoundingSphere() = default;
+    BoundingSphere(const glm::vec3& c, float r) : center(c), radius(r) {}
+
+    bool Intersects(const AABB& aabb) const {
+        if (!aabb.IsValid() || radius < 0.0f) return false;
+        glm::vec3 closest = glm::clamp(center, aabb.minPoint, aabb.maxPoint);
+        glm::vec3 diff = center - closest;
+        return glm::dot(diff, diff) <= (radius * radius);
+    }
+
+    bool Intersects(const BoundingSphere& other) const {
+        float rSum = radius + other.radius;
+        glm::vec3 diff = center - other.center;
+        return glm::dot(diff, diff) <= (rSum * rSum);
+    }
+};
+
 // Möller–Trumbore Ray-Triangle intersection algorithm
 inline bool IntersectRayTriangle(const Ray& ray, const glm::vec3& v0, const glm::vec3& v1, const glm::vec3& v2, float& outDistance, glm::vec2& outUV) {
     const float EPSILON = 1e-7f;

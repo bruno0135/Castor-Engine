@@ -159,8 +159,12 @@ void ModuleScene::QueueDestroy(GameObject* go) {
 
 void ModuleScene::ProcessDeferredActions() {
     // 1. Process pending reparent operations
+    bool staticAffected = false;
     for (const auto& req : pendingReparents) {
         if (req.child) {
+            if (req.child->IsStaticInHierarchy() || req.child->HasStaticDescendant()) {
+                staticAffected = true;
+            }
             req.child->SetParent(req.newParent);
         }
     }
@@ -180,9 +184,16 @@ void ModuleScene::ProcessDeferredActions() {
         if (!covered) toDestroy.push_back(go);
     }
     for (GameObject* go : toDestroy) {
+        if (go && (go->IsStatic() || go->HasStaticDescendant())) {
+            staticAffected = true;
+        }
         DestroyGameObject(go);
     }
     pendingDestroys.clear();
+
+    if (staticAffected) {
+        RebuildOctree();
+    }
 }
 
 std::vector<CameraComponent*> ModuleScene::GetAllCameras() const {
@@ -208,13 +219,31 @@ void ModuleScene::RebuildOctree() {
     if (!octree) {
         octree = std::make_unique<Octree>();
     }
-    std::vector<GameObject*> meshObjects;
+    std::vector<GameObject*> staticMeshObjects;
     if (rootGameObject) {
-        CollectGeometryGameObjects(rootGameObject.get(), meshObjects);
+        CollectStaticGeometryGameObjects(rootGameObject.get(), staticMeshObjects);
     }
-    octree->Build(meshObjects);
-    LOG("[Octree] Rebuilt with {} objects across {} nodes (Max depth reached: {})",
+    octree->Build(staticMeshObjects);
+    LOG("[Octree] Rebuilt with {} static objects across {} nodes (Max depth reached: {})",
         octree->GetObjectCount(), octree->GetNodeCount(), octree->GetMaxDepthReached());
+}
+
+void ModuleScene::OnStaticStateChanged() {
+    if (!isBulkLoading) {
+        RebuildOctree();
+    }
+}
+
+void ModuleScene::SetAllStatic(bool isStatic) {
+    if (!rootGameObject) return;
+    isBulkLoading = true;
+    for (const auto& child : rootGameObject->GetChildren()) {
+        if (child) {
+            child->SetStatic(isStatic, true);
+        }
+    }
+    isBulkLoading = false;
+    RebuildOctree();
 }
 
 void ModuleScene::CollectGeometryGameObjects(GameObject* go, std::vector<GameObject*>& outList) const {
@@ -229,10 +258,46 @@ void ModuleScene::CollectGeometryGameObjects(GameObject* go, std::vector<GameObj
     }
 }
 
+void ModuleScene::CollectStaticGeometryGameObjects(GameObject* go, std::vector<GameObject*>& outList) const {
+    if (!go) return;
+
+    if (go->IsStatic() && go->GetComponent<ComponentMesh>()) {
+        outList.push_back(go);
+    }
+
+    for (const auto& child : go->GetChildren()) {
+        CollectStaticGeometryGameObjects(child.get(), outList);
+    }
+}
+
+void ModuleScene::CollectDynamicGeometryGameObjects(GameObject* go, std::vector<GameObject*>& outList) const {
+    if (!go) return;
+
+    if (go->GetComponent<ComponentMesh>() && (!octree || !octree->Contains(go))) {
+        outList.push_back(go);
+    }
+
+    for (const auto& child : go->GetChildren()) {
+        CollectDynamicGeometryGameObjects(child.get(), outList);
+    }
+}
+
+size_t ModuleScene::GetStaticMeshCount() const {
+    std::vector<GameObject*> list;
+    if (rootGameObject) CollectStaticGeometryGameObjects(rootGameObject.get(), list);
+    return list.size();
+}
+
+size_t ModuleScene::GetTotalMeshCount() const {
+    std::vector<GameObject*> list;
+    if (rootGameObject) CollectGeometryGameObjects(rootGameObject.get(), list);
+    return list.size();
+}
+
 void ModuleScene::InsertGameObject(GameObject* go) {
     if (!octree || !go) return;
 
-    if (go->GetComponent<ComponentMesh>()) {
+    if (go->IsStatic() && go->GetComponent<ComponentMesh>()) {
         octree->Insert(go);
     }
 
@@ -254,8 +319,10 @@ void ModuleScene::RemoveGameObject(GameObject* go) {
 void ModuleScene::UpdateGameObject(GameObject* go) {
     if (!octree || !go) return;
 
-    if (go->GetComponent<ComponentMesh>()) {
+    if (go->IsStatic() && go->GetComponent<ComponentMesh>()) {
         octree->Update(go);
+    } else {
+        octree->Remove(go);
     }
 
     for (const auto& child : go->GetChildren()) {
@@ -264,22 +331,41 @@ void ModuleScene::UpdateGameObject(GameObject* go) {
 }
 
 GameObject* ModuleScene::CastRay(const Ray& ray, float& outHitDist, bool testTriangles) {
+    const auto startTime = std::chrono::high_resolution_clock::now();
+
     float closestDist = std::numeric_limits<float>::max();
     GameObject* closestGO = nullptr;
 
+    std::vector<GameObject*> allMeshes;
+    if (rootGameObject) {
+        CollectGeometryGameObjects(rootGameObject.get(), allMeshes);
+    }
+    lastRayTotalSceneMeshes = allMeshes.size();
+
+    OctreeQueryStats octreeStats;
     std::vector<GameObject*> candidates;
     bool octreeQueried = false;
 
-    // 1. Spatial acceleration query via Octree
+    // 1. Spatial acceleration query via Octree (for static GameObjects)
     if (useOctree && octree && !octree->IsEmpty() && octree->GetObjectCount() > 0) {
-        octree->QueryRay(ray, candidates);
+        octree->QueryRay(ray, candidates, &octreeStats);
         octreeQueried = true;
+
+        // Also include dynamic (non-Octree) objects so they remain pickable
+        if (rootGameObject) {
+            CollectDynamicGeometryGameObjects(rootGameObject.get(), candidates);
+        }
     }
 
-    // Fallback if octree is disabled, uninitialized, or contains no objects
-    if (!octreeQueried && rootGameObject) {
-        CollectGeometryGameObjects(rootGameObject.get(), candidates);
+    // Fallback if octree is disabled, uninitialized, or contains no static objects
+    if (!octreeQueried) {
+        candidates = std::move(allMeshes);
     }
+
+    lastRayUsedOctree = octreeQueried;
+    lastRayNodeTests = octreeStats.nodeTests;
+    lastRayObjectAABBTests = octreeStats.objectTests;
+    lastRayMeshTests = 0;
 
     // 2. Collect and sort candidates by AABB intersection distance (tNear) for early pruning
     struct CandidateHit {
@@ -291,6 +377,10 @@ GameObject* ModuleScene::CastRay(const Ray& ray, float& outHitDist, bool testTri
 
     for (GameObject* candidate : candidates) {
         if (!candidate || !candidate->IsActiveInHierarchy()) continue;
+        // If Octree wasn't used or this candidate is dynamic (outside Octree), count the Ray-AABB test here
+        if (!octreeQueried || !octree->Contains(candidate)) {
+            ++lastRayObjectAABBTests;
+        }
         float tNear = 0.0f, tFar = 0.0f;
         if (candidate->GetGlobalAABB().Intersects(ray, tNear, tFar)) {
             sortedCandidates.push_back({ candidate, tNear });
@@ -312,6 +402,7 @@ GameObject* ModuleScene::CastRay(const Ray& ray, float& outHitDist, bool testTri
         auto* meshComp = item.go->GetComponent<ComponentMesh>();
         if (!meshComp) continue;
 
+        ++lastRayMeshTests;
         float hitDist = 0.0f;
         if (meshComp->IntersectRay(ray, hitDist, testTriangles)) {
             if (hitDist >= 0.0f && hitDist < closestDist) {
@@ -320,6 +411,9 @@ GameObject* ModuleScene::CastRay(const Ray& ray, float& outHitDist, bool testTri
             }
         }
     }
+
+    const auto endTime = std::chrono::high_resolution_clock::now();
+    lastRayTimeMs = std::chrono::duration<float, std::milli>(endTime - startTime).count();
 
     // 4. Update debug ray state
     lastRay = ray;
@@ -331,11 +425,17 @@ GameObject* ModuleScene::CastRay(const Ray& ray, float& outHitDist, bool testTri
         lastHitDist = closestDist;
         lastHitPoint = ray.GetPoint(closestDist);
         DebugDraw::RecordRaycast(ray.origin, ray.direction, closestDist, true, closestGO->GetName());
+        LOG("[Picking] Hit '{}' ({:.2f} m) | Octree: {} | Tests: {} (Nodes: {}, AABB: {}, Meshes: {}/{}) | {:.3f} ms",
+            closestGO->GetName(), closestDist, lastRayUsedOctree ? "ON" : "OFF",
+            GetLastRayTotalTests(), lastRayNodeTests, lastRayObjectAABBTests, lastRayMeshTests, lastRayTotalSceneMeshes, lastRayTimeMs);
         return closestGO;
     } else {
         lastHitDist = -1.0f;
         lastHitPoint = glm::vec3(0.0f);
         DebugDraw::RecordRaycast(ray.origin, ray.direction, DebugDraw::defaultRayLength, false, "");
+        LOG("[Picking] Miss | Octree: {} | Tests: {} (Nodes: {}, AABB: {}, Meshes: {}/{}) | {:.3f} ms",
+            lastRayUsedOctree ? "ON" : "OFF",
+            GetLastRayTotalTests(), lastRayNodeTests, lastRayObjectAABBTests, lastRayMeshTests, lastRayTotalSceneMeshes, lastRayTimeMs);
     }
 
     return nullptr;
@@ -435,11 +535,13 @@ void ModuleScene::ResetSceneReferences() {
 void ModuleScene::ClearScene() {
     if (!rootGameObject) return;
 
+    isBulkLoading = true;
     ResetSceneReferences();
     while (rootGameObject->GetChildCount() > 0) {
         rootGameObject->DeleteChild(rootGameObject->GetChild(rootGameObject->GetChildCount() - 1));
     }
     currentScenePath.clear();
+    isBulkLoading = false;
     RebuildOctree();
     LOG("[Scene] Scene cleared.");
 }
@@ -475,8 +577,10 @@ bool ModuleScene::LoadScene(const std::string& filePath) {
         return false;
     }
 
+    isBulkLoading = true;
     ResetSceneReferences();
     const bool ok = SceneSerializer::LoadFromFile(rootGameObject.get(), filePath);
+    isBulkLoading = false;
     RebuildOctree();
 
     if (ok) {
@@ -699,9 +803,11 @@ bool ModuleScene::RestorePlaySnapshot() {
         previousObjects.push_back(rootGameObject->RemoveChild(rootGameObject->GetChild(rootGameObject->GetChildCount() - 1)));
     }
 
+    isBulkLoading = true;
     ResetSceneReferences();
     const bool ok = SceneSerializer::LoadFromString(rootGameObject.get(), snapshot);
     previousObjects.clear();
+    isBulkLoading = false;
     RebuildOctree();
 
     if (!ok) return false;

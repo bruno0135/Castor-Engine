@@ -17,6 +17,7 @@
 #include "Scene/GameObject.h"
 #include <glad/glad.h>
 #include <glm/gtc/matrix_transform.hpp>
+#include <chrono>
 
 ModuleRender::ModuleRender() = default;
 
@@ -128,6 +129,36 @@ UpdateStatus ModuleRender::PreUpdate() {
     return UPDATE_CONTINUE;
 }
 
+CameraComponent* ModuleRender::ResolveCullingCamera() {
+    auto isValidCam = [](CameraComponent* cam) -> bool {
+        return cam && cam->IsActive() && cam->GetOwner() && cam->GetOwner()->IsActiveInHierarchy();
+    };
+
+    if (activeCamera && isValidCam(activeCamera)) {
+        return activeCamera;
+    }
+
+    if (!cullWithSceneCamera) {
+        return nullptr;
+    }
+
+    if (cullingCamera && !isValidCam(cullingCamera)) {
+        cullingCamera = nullptr;
+    }
+
+    if (!cullingCamera && App && App->scene) {
+        auto cams = App->scene->GetAllCameras();
+        for (CameraComponent* cam : cams) {
+            if (isValidCam(cam)) {
+                cullingCamera = cam;
+                break;
+            }
+        }
+    }
+
+    return cullingCamera;
+}
+
 void ModuleRender::RenderScene() {
     if (!framebuffer) return;
 
@@ -135,6 +166,11 @@ void ModuleRender::RenderScene() {
     if (activeCamera) {
         if (!activeCamera->IsActive() || !activeCamera->GetOwner() || !activeCamera->GetOwner()->IsActiveInHierarchy()) {
             activeCamera = nullptr;
+        }
+    }
+    if (cullingCamera) {
+        if (!cullingCamera->IsActive() || !cullingCamera->GetOwner() || !cullingCamera->GetOwner()->IsActiveInHierarchy()) {
+            cullingCamera = nullptr;
         }
     }
 
@@ -212,7 +248,13 @@ void ModuleRender::RenderScene() {
     model = glm::scale(model, modelScale);
 
     // ─── Frustum Culling Setup ───────────────────────────────────────────────
-    Frustum cameraFrustum(projection * view);
+    CameraComponent* resolvedCullCam = ResolveCullingCamera();
+    if (resolvedCullCam && resolvedCullCam != activeCamera && resolvedCullCam->IsMatchingViewportAspectRatio() && framebuffer && framebuffer->GetHeight() > 0) {
+        resolvedCullCam->SetAspectRatio(static_cast<float>(framebuffer->GetWidth()) / static_cast<float>(framebuffer->GetHeight()));
+    }
+    Frustum cameraFrustum = resolvedCullCam
+        ? resolvedCullCam->GetFrustum()
+        : Frustum(projection * view);
     if (freezeFrustum) {
         if (!hasFrozenFrustum) {
             frozenFrustum = cameraFrustum;
@@ -227,15 +269,24 @@ void ModuleRender::RenderScene() {
     totalMeshes = 0;
     renderedMeshes = 0;
     culledMeshes = 0;
+    frustumNodeTests = 0;
+    frustumObjectTests = 0;
+    frustumTotalTests = 0;
 
     visibleGameObjects.clear();
     usingOctreeForCulling = false;
 
+    const auto cullStartTime = std::chrono::high_resolution_clock::now();
+
     // Use Octree acceleration structure for Frustum Culling when enabled
-    if (frustumCulling && useOctree && App->scene && App->scene->GetOctree() && !App->scene->GetOctree()->IsEmpty()) {
+    if (frustumCulling && useOctree && App->scene && App->scene->useOctree &&
+        App->scene->GetOctree() && !App->scene->GetOctree()->IsEmpty() && App->scene->GetOctree()->GetObjectCount() > 0) {
         std::vector<GameObject*> visibleList;
-        App->scene->GetOctree()->QueryFrustum(activeFrustum, visibleList);
+        OctreeQueryStats fStats;
+        App->scene->GetOctree()->QueryFrustum(activeFrustum, visibleList, &fStats);
         visibleGameObjects.insert(visibleList.begin(), visibleList.end());
+        frustumNodeTests = fStats.nodeTests;
+        frustumObjectTests = fStats.objectTests;
         usingOctreeForCulling = true;
     }
 
@@ -245,6 +296,9 @@ void ModuleRender::RenderScene() {
         RenderSceneGraph(App->GetRootGameObject(), model);
     }
 
+    const auto cullEndTime = std::chrono::high_resolution_clock::now();
+    frustumCullingTimeMs = std::chrono::duration<float, std::milli>(cullEndTime - cullStartTime).count();
+    frustumTotalTests = frustumNodeTests + frustumObjectTests;
     cullingPercentage = (totalMeshes > 0) ? (static_cast<float>(culledMeshes) / static_cast<float>(totalMeshes) * 100.0f) : 0.0f;
 
     // 5. Render Octree debug wireframe if enabled
@@ -304,6 +358,7 @@ bool ModuleRender::CleanUp() {
 
     LOG("Cleaning up Render Module");
     activeCamera = nullptr;
+    cullingCamera = nullptr;
     previewFramebuffer.reset();
     activeTexture.reset();
     gridMesh.reset();
@@ -348,7 +403,8 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
                 if (visibleGameObjects.find(go) != visibleGameObjects.end()) {
                     isVisible = true;
                 } else if (App->scene && App->scene->GetOctree() && !App->scene->GetOctree()->Contains(go)) {
-                    // Object not indexed in Octree: test Frustum vs AABB directly
+                    // Dynamic / non-indexed object: test Frustum vs AABB directly
+                    ++frustumObjectTests;
                     isVisible = activeFrustum.ContainsAABB(worldAABB);
                 } else {
                     // Object was indexed in the Octree and discarded by Octree spatial query
@@ -356,6 +412,7 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
                 }
             } else {
                 // Direct Frustum vs AABB intersection test
+                ++frustumObjectTests;
                 isVisible = activeFrustum.ContainsAABB(worldAABB);
             }
         }
@@ -493,6 +550,14 @@ void ModuleRender::RenderCameraPreview(CameraComponent* cam) {
     glm::mat4 prevView = currentViewMatrix;
     glm::mat4 prevProj = currentProjectionMatrix;
     CameraComponent* prevActiveCam = activeCamera;
+    Frustum prevActiveFrustum = activeFrustum;
+    std::unordered_set<GameObject*> prevVisibleObjects = std::move(visibleGameObjects);
+    bool prevUsingOctree = usingOctreeForCulling;
+    int prevTotalMeshes = totalMeshes;
+    int prevRenderedMeshes = renderedMeshes;
+    int prevCulledMeshes = culledMeshes;
+    size_t prevNodeTests = frustumNodeTests;
+    size_t prevObjTests = frustumObjectTests;
 
     activeCamera = cam;
 
@@ -503,6 +568,16 @@ void ModuleRender::RenderCameraPreview(CameraComponent* cam) {
 
     currentViewMatrix = cam->GetViewMatrix();
     currentProjectionMatrix = cam->GetProjectionMatrix();
+    activeFrustum = Frustum(currentProjectionMatrix * currentViewMatrix);
+    visibleGameObjects.clear();
+    usingOctreeForCulling = false;
+    if (frustumCulling && useOctree && App->scene && App->scene->useOctree &&
+        App->scene->GetOctree() && !App->scene->GetOctree()->IsEmpty() && App->scene->GetOctree()->GetObjectCount() > 0) {
+        std::vector<GameObject*> visibleList;
+        App->scene->GetOctree()->QueryFrustum(activeFrustum, visibleList);
+        visibleGameObjects.insert(visibleList.begin(), visibleList.end());
+        usingOctreeForCulling = true;
+    }
 
     defaultShader->Use();
     defaultShader->SetMat4("view", currentViewMatrix);
@@ -561,6 +636,14 @@ void ModuleRender::RenderCameraPreview(CameraComponent* cam) {
     currentViewMatrix = prevView;
     currentProjectionMatrix = prevProj;
     activeCamera = prevActiveCam;
+    activeFrustum = prevActiveFrustum;
+    visibleGameObjects = std::move(prevVisibleObjects);
+    usingOctreeForCulling = prevUsingOctree;
+    totalMeshes = prevTotalMeshes;
+    renderedMeshes = prevRenderedMeshes;
+    culledMeshes = prevCulledMeshes;
+    frustumNodeTests = prevNodeTests;
+    frustumObjectTests = prevObjTests;
 
     previewFramebuffer->Unbind();
 

@@ -33,7 +33,9 @@ public:
     bool IsActiveInHierarchy() const;
 
     bool IsStatic() const { return isStatic; }
-    void SetStatic(bool s) { isStatic = s; }
+    bool IsStaticInHierarchy() const;
+    bool HasStaticDescendant() const;
+    void SetStatic(bool s, bool propagateToChildren = false);
 
     // --- Lifecycle & Update ---
     bool Init();
@@ -137,6 +139,7 @@ private:
     static uint32_t GenerateUniqueId();
 
     bool IsDescendantOf(const GameObject* potentialAncestor) const;
+    void SetStaticInternal(bool s, bool propagateToChildren, bool& outChanged);
 
 private:
     uint32_t id = 0;

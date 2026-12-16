@@ -149,6 +149,10 @@ public:
         return ContainsAABB(aabb.minPoint, aabb.maxPoint);
     }
 
+    bool Intersects(const AABB& aabb) const {
+        return ContainsAABB(aabb);
+    }
+
     // Detailed Frustum vs AABB test returning Outside, Intersects, or Inside
     FrustumAABBResult TestAABB(const AABB& aabb) const {
         if (!aabb.IsValid()) return FrustumAABBResult::Outside;

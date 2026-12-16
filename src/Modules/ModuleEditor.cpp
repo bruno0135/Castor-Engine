@@ -21,6 +21,7 @@
 #include "Resources/MeshImporter.h"
 #include "Resources/TextureImporter.h"
 #include <functional>
+#include <random>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_opengl3.h>
 #include <glad/glad.h>
@@ -236,6 +237,21 @@ namespace {
         return false;
     }
 } // namespace
+void ModuleEditor::SelectAssetInBrowser(const std::string& assetPath, bool openAssetsPanel) {
+    if (assetPath.empty()) return;
+    std::filesystem::path p(assetPath);
+    std::string normFile = p.lexically_normal().generic_string();
+    std::string parentDir = p.parent_path().lexically_normal().generic_string();
+    if (!parentDir.empty()) {
+        currentAssetsDir = parentDir;
+    }
+    selectedAssetPath = normFile;
+    assetFavoriteFilter = AssetFavoriteFilter::None;
+    if (openAssetsPanel) {
+        showAssets = true;
+    }
+}
+
 UpdateStatus ModuleEditor::Update() {
     // Registro  de FPS y tiempo por frame (ms)
     float currentFPS = ImGui::GetIO().Framerate;
@@ -621,7 +637,9 @@ void ModuleEditor::RenderViewportPanel() {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_MODEL")) {
                     const char* assetPathCStr = static_cast<const char*>(payload->Data);
                     if (assetPathCStr && App && App->modelLoader) {
-                        App->modelLoader->LoadModel(assetPathCStr);
+                        if (App->modelLoader->LoadModel(assetPathCStr) && App->modelLoader->GetModelGameObject()) {
+                            App->SetSelectedGameObject(App->modelLoader->GetModelGameObject());
+                        }
                     }
                 }
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_MESH")) {
@@ -637,8 +655,35 @@ void ModuleEditor::RenderViewportPanel() {
                 }
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_TEXTURE")) {
                     Castor::UID texUID = *static_cast<const Castor::UID*>(payload->Data);
-                    if (GameObject* sel = App ? App->GetSelectedGameObject() : nullptr) {
-                        AssignTextureUIDToGameObject(sel, texUID, true);
+                    GameObject* targetGO = nullptr;
+
+                    // Try picking the GameObject directly under the drop cursor in the viewport
+                    ImVec2 mousePos = ImGui::GetMousePos();
+                    ImVec2 imageMin = ImGui::GetItemRectMin();
+                    ImVec2 imageSize = ImGui::GetItemRectSize();
+                    if (imageSize.x > 0.0f && imageSize.y > 0.0f && App && App->scene) {
+                        float u = (mousePos.x - imageMin.x) / imageSize.x;
+                        float v = (mousePos.y - imageMin.y) / imageSize.y;
+                        if (u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f) {
+                            float ndcX = u * 2.0f - 1.0f;
+                            float ndcY = 1.0f - v * 2.0f;
+                            Ray worldRay;
+                            if (App->render && App->render->GetActiveCamera()) {
+                                worldRay = App->render->GetActiveCamera()->CastRay(ndcX, ndcY);
+                            } else if (App->camera) {
+                                worldRay = App->camera->CastRayFromScreen(ndcX, ndcY);
+                            }
+                            float hitDist = 0.0f;
+                            targetGO = App->scene->CastRay(worldRay, hitDist, App->scene->testRayTriangles);
+                        }
+                    }
+
+                    if (!targetGO && App) {
+                        targetGO = App->GetSelectedGameObject();
+                    }
+                    if (targetGO) {
+                        AssignTextureUIDToGameObject(targetGO, texUID, true);
+                        App->SetSelectedGameObject(targetGO);
                     }
                 }
                 ImGui::EndDragDropTarget();
@@ -725,6 +770,22 @@ void ModuleEditor::RenderViewportPanel() {
                             }
                         }
                         ImGui::EndCombo();
+                    }
+                    if (App->render) {
+                        ImGui::SameLine();
+                        bool cullSceneCam = App->render->cullWithSceneCamera;
+                        if (cullSceneCam) {
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.55f, 0.28f, 1.0f));
+                        }
+                        if (ImGui::SmallButton(cullSceneCam ? "Cull: Cam Escena" : "Cull: Libre")) {
+                            App->render->cullWithSceneCamera = !cullSceneCam;
+                        }
+                        if (cullSceneCam) {
+                            ImGui::PopStyleColor();
+                        }
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetTooltip("Si esta activo, lo que quede fuera del frustum/rango de la camara de la escena no se dibuja en el viewport.");
+                        }
                     }
                 }
             }
@@ -837,6 +898,25 @@ void ModuleEditor::RenderHierarchyPanel() {
             GameObject* droppedGO = *(GameObject**)payload->Data;
             if (droppedGO && droppedGO != root) {
                 App->scene->QueueReparent(droppedGO, root);
+            }
+        }
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_MODEL")) {
+            const char* assetPathCStr = static_cast<const char*>(payload->Data);
+            if (assetPathCStr && App && App->modelLoader) {
+                if (App->modelLoader->LoadModel(assetPathCStr) && App->modelLoader->GetModelGameObject()) {
+                    App->SetSelectedGameObject(App->modelLoader->GetModelGameObject());
+                }
+            }
+        }
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_MESH")) {
+            Castor::UID meshUID = *static_cast<const Castor::UID*>(payload->Data);
+            if (App && App->resources && root) {
+                if (auto resMesh = App->resources->GetMeshResource(meshUID)) {
+                    std::string goName = resMesh->GetName().empty() ? "MeshObject" : resMesh->GetName();
+                    GameObject* go = root->CreateChild(goName);
+                    AssignMeshUIDToGameObject(go, meshUID);
+                    App->SetSelectedGameObject(go);
+                }
             }
         }
         ImGui::EndDragDropTarget();
@@ -967,6 +1047,17 @@ void ModuleEditor::RenderHierarchyNode(GameObject* go, const char* searchFilter,
                 reparentTarget = go;
             }
         }
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_MESH")) {
+            Castor::UID meshUID = *static_cast<const Castor::UID*>(payload->Data);
+            if (App && App->resources) {
+                if (auto resMesh = App->resources->GetMeshResource(meshUID)) {
+                    std::string goName = resMesh->GetName().empty() ? "MeshObject" : resMesh->GetName();
+                    GameObject* childGO = go->CreateChild(goName);
+                    AssignMeshUIDToGameObject(childGO, meshUID);
+                    App->SetSelectedGameObject(childGO);
+                }
+            }
+        }
         ImGui::EndDragDropTarget();
     }
 
@@ -1066,8 +1157,58 @@ void ModuleEditor::RenderInspectorPanel() {
                         selected->GetParent() ? selected->GetParent()->GetName().c_str() : "(Scene Root)");
 
     bool isStatic = selected->IsStatic();
+    ImGui::BeginDisabled(isRoot);
     if (ImGui::Checkbox("Static (Octree)", &isStatic)) {
-        selected->SetStatic(isStatic);
+        if (selected->GetChildCount() > 0) {
+            pendingStaticTarget = selected;
+            pendingStaticValue = isStatic;
+            openStaticChildrenPopup = true;
+        } else {
+            selected->SetStatic(isStatic, false);
+        }
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Los GameObjects estaticos entran en el Octree y no pueden moverse/rotarse/escalarse durante el modo Play.\nEn modo Edicion se pueden mover libremente.");
+    }
+    if (selected->IsStaticInHierarchy()) {
+        ImGui::SameLine();
+        if (App && App->scene && App->scene->IsInPlayMode()) {
+            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f), "[Bloqueado en Play]");
+        } else if (!selected->IsStatic()) {
+            ImGui::TextDisabled("(Static por padre)");
+        }
+    } else if (selected->HasStaticDescendant()) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f), "(Hijos estaticos)");
+    }
+
+    if (openStaticChildrenPopup) {
+        openStaticChildrenPopup = false;
+        ImGui::OpenPopup("Cambiar Static en Hijos##StaticChildrenPopup");
+    }
+    if (ImGui::BeginPopupModal("Cambiar Static en Hijos##StaticChildrenPopup", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const char* targetName = (pendingStaticTarget ? pendingStaticTarget->GetName().c_str() : "GameObject");
+        ImGui::Text("Deseas %s el flag Static tambien en todos los hijos de '%s'?",
+                    pendingStaticValue ? "activar" : "desactivar", targetName);
+        ImGui::Spacing();
+        if (ImGui::Button("Si, cambiar hijos", ImVec2(150.0f, 0.0f))) {
+            if (pendingStaticTarget) pendingStaticTarget->SetStatic(pendingStaticValue, true);
+            pendingStaticTarget = nullptr;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("No, solo este", ImVec2(130.0f, 0.0f))) {
+            if (pendingStaticTarget) pendingStaticTarget->SetStatic(pendingStaticValue, false);
+            pendingStaticTarget = nullptr;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancelar", ImVec2(100.0f, 0.0f))) {
+            pendingStaticTarget = nullptr;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
 
     ImGui::Separator();
@@ -1080,8 +1221,14 @@ void ModuleEditor::RenderInspectorPanel() {
             glm::vec3 rot = transform->GetRotation();
             glm::vec3 scl = transform->GetScale();
             bool changed = false;
+            const bool lockStaticInPlay = transform->IsLockedByStaticInPlayMode();
 
-            ImGui::BeginDisabled(isRoot);
+            if (lockStaticInPlay) {
+                ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f),
+                                   "Objeto Static: transform bloqueado durante Play (edicion libre al pulsar Stop).");
+            }
+
+            ImGui::BeginDisabled(isRoot || lockStaticInPlay);
             ImGui::TextDisabled("Local (respecto al padre)");
 
             if (ImGui::DragFloat3("Position", &pos.x, 0.05f)) {
@@ -1462,6 +1609,13 @@ void ModuleEditor::RenderInspectorPanel() {
                 if (ImGui::Button("Asignar como Camara Activa (Renderizar Escena)")) {
                     App->render->SetActiveCamera(camComp);
                 }
+                bool isCullCam = (App->render && App->render->cullWithSceneCamera && App->render->GetCullingCamera() == camComp);
+                if (ImGui::Checkbox("Usar para Frustum Culling en Editor (ocultar fuera de rango)", &isCullCam)) {
+                    if (App->render) {
+                        App->render->cullWithSceneCamera = isCullCam;
+                        App->render->SetCullingCamera(isCullCam ? camComp : nullptr);
+                    }
+                }
             }
 
             // 2. Live Camera Preview
@@ -1802,7 +1956,12 @@ void ModuleEditor::RenderConfigurationPanel() {
                     ImGui::Checkbox("Activar Frustum Culling", &App->render->frustumCulling);
                     if (App->render->frustumCulling) {
                         ImGui::Indent();
-                        ImGui::Checkbox("Apoyado en Octree (Aceleración Espacial)", &App->render->useOctree);
+                        bool useOct = App->render->useOctree && (!App->scene || App->scene->useOctree);
+                        if (ImGui::Checkbox("Apoyado en Octree (Aceleración Espacial)", &useOct)) {
+                            App->render->useOctree = useOct;
+                            if (App->scene) App->scene->useOctree = useOct;
+                        }
+                        ImGui::Checkbox("Culling desde Cámara de Escena (ocultar fuera de rango)", &App->render->cullWithSceneCamera);
                         ImGui::Checkbox("Congelar Frustum (Freeze Debug)", &App->render->freezeFrustum);
                         if (App->render->freezeFrustum) {
                             ImGui::SameLine();
@@ -1816,6 +1975,11 @@ void ModuleEditor::RenderConfigurationPanel() {
                         ImGui::BulletText("Mallas Totales:      %d", App->render->totalMeshes);
                         ImGui::BulletText("Mallas Renderizadas: %d", App->render->renderedMeshes);
                         ImGui::BulletText("Mallas Descartadas:  %d (%.1f%% culled)", App->render->culledMeshes, App->render->cullingPercentage);
+                        ImGui::BulletText("Tests Frustum-AABB:  %zu (Nodos: %zu, Objetos: %zu) | %.3f ms",
+                                          App->render->frustumTotalTests,
+                                          App->render->frustumNodeTests,
+                                          App->render->frustumObjectTests,
+                                          App->render->frustumCullingTimeMs);
                     }
 
                     ImGui::Spacing();
@@ -1848,7 +2012,7 @@ void ModuleEditor::RenderConfigurationPanel() {
                         ImGui::Separator();
                         ImGui::SliderFloat("Campo de Visión (FOV)", &App->camera->fov, 30.0f, 120.0f, "%.1f deg");
                         ImGui::SliderFloat("Plano Cercano (Near)", &App->camera->nearPlane, 0.01f, 10.0f, "%.2f");
-                        ImGui::SliderFloat("Plano Lejano (Far)", &App->camera->farPlane, 10.0f, 5000.0f, "%.1f");
+                        ImGui::SliderFloat("Plano Lejano (Far)", &App->camera->farPlane, 1.0f, 5000.0f, "%.1f");
                         if (ImGui::Button("Resetear Cámara")) {
                             App->camera->Reset();
                         }
@@ -2069,11 +2233,13 @@ void ModuleEditor::RenderConfigurationPanel() {
             // ================= PESTAÑA 5: OCTREE =================
             if (ImGui::BeginTabItem("Octree")) {
                 ImGui::Spacing();
-                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Estructura de Aceleración Espacial (Octree):");
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Estructura de Aceleración Espacial (Octree - Solo Static):");
                 ImGui::Separator();
 
                 if (App && App->scene) {
-                    ImGui::Checkbox("Activar Aceleración Espacial Octree", &App->scene->useOctree);
+                    if (ImGui::Checkbox("Activar Aceleración Espacial Octree", &App->scene->useOctree)) {
+                        if (App->render) App->render->useOctree = App->scene->useOctree;
+                    }
                     ImGui::Checkbox("Mostrar Octree Wireframe", &App->scene->showOctree);
                     if (App->scene->showOctree) {
                         ImGui::ColorEdit4("Color Wireframe", &App->scene->octreeColor.x);
@@ -2103,6 +2269,28 @@ void ModuleEditor::RenderConfigurationPanel() {
                         if (ImGui::Button("Limpiar Octree")) {
                             octree->Clear();
                         }
+                        ImGui::SameLine();
+                        if (ImGui::Button("Añadir Cubo Estático Aleatorio")) {
+                            static std::mt19937 rng(std::random_device{}());
+                            std::uniform_real_distribution<float> distXZ(-18.0f, 18.0f);
+                            std::uniform_real_distribution<float> distY(0.5f, 10.0f);
+                            std::uniform_real_distribution<float> distScale(0.6f, 2.2f);
+                            if (GameObject* cube = CreatePrimitiveObject("StaticBox", Castor::ProceduralPrimitiveKind::CubeIndexed, App->GetRootGameObject())) {
+                                if (auto* t = cube->GetTransform()) {
+                                    t->SetPosition(distXZ(rng), distY(rng), distXZ(rng));
+                                    t->SetScale(distScale(rng));
+                                }
+                                cube->SetStatic(true, false);
+                            }
+                        }
+
+                        if (ImGui::Button("Marcar Toda la Escena Static")) {
+                            App->scene->SetAllStatic(true);
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::Button("Marcar Toda la Escena Dynamic")) {
+                            App->scene->SetAllStatic(false);
+                        }
 
                         ImGui::Spacing();
                         ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Frustum Culling apoyado en Octree:");
@@ -2117,17 +2305,30 @@ void ModuleEditor::RenderConfigurationPanel() {
                             ImGui::Checkbox("Colorear Visibilidad (Verde/Rojo)##OctreeTab", &App->render->showCullingColors);
 
                             ImGui::Spacing();
-                            ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "Rendimiento y Descarte:");
-                            ImGui::BulletText("Mallas Totales:      %d", App->render->totalMeshes);
-                            ImGui::BulletText("Mallas Renderizadas: %d", App->render->renderedMeshes);
-                            ImGui::BulletText("Mallas Descartadas:  %d (%.1f%% culled)", App->render->culledMeshes, App->render->cullingPercentage);
+                            ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "Rendimiento y Tests de Colisión (Frustum):");
+                            ImGui::BulletText("Mallas Totales:       %d (Static en Octree: %zu)",
+                                              App->render->totalMeshes, App->scene->GetStaticMeshCount());
+                            ImGui::BulletText("Mallas Renderizadas:  %d", App->render->renderedMeshes);
+                            ImGui::BulletText("Mallas Descartadas:   %d (%.1f%% culled)", App->render->culledMeshes, App->render->cullingPercentage);
+                            ImGui::BulletText("Tests Frustum-AABB:   %zu (Nodos: %zu + Objetos: %zu) en %.3f ms",
+                                              App->render->frustumTotalTests,
+                                              App->render->frustumNodeTests,
+                                              App->render->frustumObjectTests,
+                                              App->render->frustumCullingTimeMs);
+                            if (App->render->totalMeshes > 0 && App->scene->useOctree && App->render->useOctree && octree->GetObjectCount() > 0) {
+                                float gain = (1.0f - static_cast<float>(App->render->frustumTotalTests) / static_cast<float>(App->render->totalMeshes)) * 100.0f;
+                                ImGui::BulletText("Comparativa vs Fuerza Bruta (%d tests): %.1f%% %s",
+                                                  App->render->totalMeshes,
+                                                  std::abs(gain),
+                                                  gain >= 0.0f ? "menos tests" : "overhead (pocos objetos)");
+                            }
                         }
 
                         ImGui::Spacing();
                         ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Estadísticas del Octree:");
                         ImGui::Separator();
                         ImGui::BulletText("Nodos Totales:                %zu", octree->GetNodeCount());
-                        ImGui::BulletText("Objetos Almacenados:          %zu", octree->GetObjectCount());
+                        ImGui::BulletText("Objetos Estáticos Indexados:  %zu", octree->GetObjectCount());
                         ImGui::BulletText("Profundidad Máxima Alcanzada: %d / %d", octree->GetMaxDepthReached(), octree->GetMaxDepth());
 
                         const AABB& rootB = octree->GetBounds();
@@ -2150,9 +2351,11 @@ void ModuleEditor::RenderConfigurationPanel() {
                             ImGui::SetTooltip("Activado: prueba triángulo a triángulo con Möller-Trumbore (preciso).\nDesactivado: prueba contra el bounding box AABB (rápido).");
                         }
 
-                        ImGui::Checkbox("Aceleración Espacial con Octree", &App->scene->useOctree);
+                        if (ImGui::Checkbox("Aceleración Espacial con Octree##Picking", &App->scene->useOctree)) {
+                            if (App->render) App->render->useOctree = App->scene->useOctree;
+                        }
                         if (ImGui::IsItemHovered()) {
-                            ImGui::SetTooltip("Usa la jerarquía espacial del Octree para filtrar rápidamente los objetos antes del test geométrico.");
+                            ImGui::SetTooltip("Usa la jerarquía espacial del Octree para filtrar rápidamente los objetos estáticos antes del test geométrico.");
                         }
 
                         ImGui::Checkbox("Visualizar Rayo de Selección (Debug Ray)", &App->scene->showDebugRay);
@@ -2166,7 +2369,7 @@ void ModuleEditor::RenderConfigurationPanel() {
 
                         if (App->scene->HasLastRay()) {
                             ImGui::Spacing();
-                            ImGui::TextDisabled("Último Raycast:");
+                            ImGui::TextDisabled("Último Raycast (%s):", App->scene->DidLastRayUseOctree() ? "Octree ON" : "Octree OFF");
                             if (App->scene->GetLastHitGameObject()) {
                                 ImGui::BulletText("Objeto:    %s", App->scene->GetLastHitGameObject()->GetName().c_str());
                                 ImGui::BulletText("Distancia: %.2f m", App->scene->GetLastHitDistance());
@@ -2175,6 +2378,13 @@ void ModuleEditor::RenderConfigurationPanel() {
                             } else {
                                 ImGui::BulletText("Resultado: Sin impacto (espacio vacío)");
                             }
+                            ImGui::BulletText("Tests Ray-AABB: %zu (Nodos: %zu + Objetos: %zu) | Mallas: %zu/%zu | %.3f ms",
+                                              App->scene->GetLastRayTotalTests(),
+                                              App->scene->GetLastRayNodeTests(),
+                                              App->scene->GetLastRayObjectAABBTests(),
+                                              App->scene->GetLastRayMeshTests(),
+                                              App->scene->GetLastRayTotalSceneMeshes(),
+                                              App->scene->GetLastRayTimeMs());
                         }
                     }
                 }
@@ -2459,16 +2669,17 @@ void ModuleEditor::RenderAssetsFolderTree(const std::string& dirPath) {
     std::sort(subDirs.begin(), subDirs.end());
 
     std::string normThis = p.lexically_normal().generic_string();
-    bool isSelected = (currentAssetsDir == normThis);
+    bool isSelected = (assetFavoriteFilter == AssetFavoriteFilter::None && currentAssetsDir == normThis);
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
     if (isSelected) flags |= ImGuiTreeNodeFlags_Selected;
     if (subDirs.empty()) flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
     if (normThis == App->resources->GetAssetsDirectory()) flags |= ImGuiTreeNodeFlags_DefaultOpen;
 
-    bool opened = ImGui::TreeNodeEx(normThis.c_str(), flags, "[DIR] %s", label.c_str());
+    bool opened = ImGui::TreeNodeEx(normThis.c_str(), flags, "%s", label.c_str());
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
         currentAssetsDir = normThis;
+        assetFavoriteFilter = AssetFavoriteFilter::None;
         selectedAssetPath.clear();
     }
 
@@ -2498,9 +2709,9 @@ void ModuleEditor::RenderAssetsPanel() {
         currentAssetsDir = std::filesystem::path(assetsRoot).lexically_normal().generic_string();
     }
 
-    // Toolbar
+    // ─── Top Toolbar (Unity Project-style) ────────────────────────────────────
     std::string normRoot = std::filesystem::path(assetsRoot).lexically_normal().generic_string();
-    bool canGoUp = (currentAssetsDir != normRoot);
+    bool canGoUp = (assetFavoriteFilter == AssetFavoriteFilter::None && currentAssetsDir != normRoot);
     if (!canGoUp) ImGui::BeginDisabled();
     if (ImGui::Button("Subir (..)")) {
         currentAssetsDir = std::filesystem::path(currentAssetsDir).parent_path().lexically_normal().generic_string();
@@ -2509,7 +2720,20 @@ void ModuleEditor::RenderAssetsPanel() {
     if (!canGoUp) ImGui::EndDisabled();
 
     ImGui::SameLine();
-    ImGui::TextColored(ImVec4(0.38f, 0.65f, 0.98f, 1.0f), "%s", currentAssetsDir.c_str());
+    if (assetFavoriteFilter != AssetFavoriteFilter::None) {
+        const char* favTitle = "Favorites";
+        switch (assetFavoriteFilter) {
+            case AssetFavoriteFilter::AllAssets: favTitle = "Favorites > All Assets"; break;
+            case AssetFavoriteFilter::Models:    favTitle = "Favorites > All Models"; break;
+            case AssetFavoriteFilter::Meshes:    favTitle = "Favorites > All Meshes"; break;
+            case AssetFavoriteFilter::Textures:  favTitle = "Favorites > All Textures"; break;
+            case AssetFavoriteFilter::Scenes:    favTitle = "Favorites > All Scenes"; break;
+            default: break;
+        }
+        ImGui::TextColored(ImVec4(0.98f, 0.82f, 0.35f, 1.0f), "%s", favTitle);
+    } else {
+        ImGui::TextColored(ImVec4(0.38f, 0.65f, 0.98f, 1.0f), "%s", currentAssetsDir.c_str());
+    }
 
     ImGui::SameLine();
     static char assetSearch[128] = "";
@@ -2537,20 +2761,73 @@ void ModuleEditor::RenderAssetsPanel() {
 
     ImGui::Separator();
 
-    // Two-pane layout: Folder Tree (Left) + File Explorer (Right)
-    float treeWidth = 220.0f;
+    // ─── Two-Pane Layout: Left (Favorites + Folder Tree) | Right (Grid + Bar)
+    float treeWidth = 210.0f;
     ImGui::BeginChild("AssetsFolderTree", ImVec2(treeWidth, 0.0f), true);
+    if (ImGui::TreeNodeEx("Favorites", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
+        auto favItem = [&](const char* label, AssetFavoriteFilter filter) {
+            bool sel = (assetFavoriteFilter == filter);
+            if (ImGui::Selectable(label, sel)) {
+                assetFavoriteFilter = filter;
+                selectedAssetPath.clear();
+            }
+        };
+        favItem("All Assets",   AssetFavoriteFilter::AllAssets);
+        favItem("All Models",   AssetFavoriteFilter::Models);
+        favItem("All Meshes",   AssetFavoriteFilter::Meshes);
+        favItem("All Textures", AssetFavoriteFilter::Textures);
+        favItem("All Scenes",   AssetFavoriteFilter::Scenes);
+        ImGui::TreePop();
+    }
+    ImGui::Separator();
     RenderAssetsFolderTree(assetsRoot);
     ImGui::EndChild();
 
     ImGui::SameLine();
 
-    ImGui::BeginChild("AssetsFileList", ImVec2(0.0f, 0.0f), true);
+    ImGui::BeginChild("AssetsRightPane", ImVec2(0.0f, 0.0f), false);
+
+    // Reserve space for optional selected-model sub-meshes bar + bottom status bar
+    const Castor::AssetMeta* selectedModelMeta = nullptr;
+    if (!selectedAssetPath.empty()) {
+        if (const auto* m = App->resources->FindAssetMeta(selectedAssetPath)) {
+            if (m->type == Castor::ResourceType::Model && !m->subMeshes.empty()) {
+                selectedModelMeta = m;
+            }
+        }
+    }
+    float footerHeight = selectedModelMeta ? 64.0f : 28.0f;
+
+    ImGui::BeginChild("AssetsFileList", ImVec2(0.0f, -footerHeight), true);
 
     std::vector<std::filesystem::directory_entry> dirs;
     std::vector<std::filesystem::directory_entry> files;
 
-    if (std::filesystem::exists(currentAssetsDir, ec)) {
+    if (assetFavoriteFilter != AssetFavoriteFilter::None) {
+        if (std::filesystem::exists(assetsRoot, ec)) {
+            for (auto it = std::filesystem::recursive_directory_iterator(assetsRoot, ec);
+                 !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+                if (!it->is_regular_file(ec)) continue;
+                std::string ext = it->path().extension().string();
+                std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+                if (!showMetaFiles && ext == ".meta") continue;
+
+                std::string fullP = it->path().lexically_normal().generic_string();
+                const Castor::AssetMeta* m = App->resources->FindAssetMeta(fullP);
+                Castor::ResourceType rt = m ? m->type : Castor::AssetMetaSerializer::DetectAssetType(fullP);
+                bool match = false;
+                switch (assetFavoriteFilter) {
+                    case AssetFavoriteFilter::AllAssets: match = (ext != ".meta"); break;
+                    case AssetFavoriteFilter::Models:    match = (rt == Castor::ResourceType::Model); break;
+                    case AssetFavoriteFilter::Meshes:    match = (rt == Castor::ResourceType::Mesh); break;
+                    case AssetFavoriteFilter::Textures:  match = (rt == Castor::ResourceType::Texture); break;
+                    case AssetFavoriteFilter::Scenes:    match = (ext == SceneSerializer::SCENE_EXTENSION); break;
+                    default: break;
+                }
+                if (match) files.push_back(*it);
+            }
+        }
+    } else if (std::filesystem::exists(currentAssetsDir, ec)) {
         for (const auto& entry : std::filesystem::directory_iterator(currentAssetsDir, ec)) {
             if (ec) continue;
             if (entry.is_directory()) {
@@ -2574,37 +2851,103 @@ void ModuleEditor::RenderAssetsPanel() {
     std::string searchLower = assetSearch;
     std::transform(searchLower.begin(), searchLower.end(), searchLower.begin(), ::tolower);
 
+    auto matchesSearch = [&](const std::string& name) {
+        if (searchLower.empty()) return true;
+        std::string nl = name;
+        std::transform(nl.begin(), nl.end(), nl.begin(), ::tolower);
+        return nl.find(searchLower) != std::string::npos;
+    };
+
+    const bool useGridView = (assetTileSize > 28.0f);
+    const float cellSpacing = 10.0f;
+    const float tileW = assetTileSize + 18.0f;
+    const float tileH = assetTileSize + 34.0f;
+    const float availW = ImGui::GetContentRegionAvail().x;
+    const int columns = useGridView ? std::max(1, static_cast<int>((availW + cellSpacing) / (tileW + cellSpacing))) : 1;
+    int itemIdx = 0;
+
+    auto advanceGridCell = [&]() {
+        if (!useGridView) return;
+        ++itemIdx;
+        if (itemIdx % columns != 0) {
+            ImGui::SameLine(0.0f, cellSpacing);
+        }
+    };
+
+    auto drawFolderIcon = [](ImDrawList* dl, ImVec2 minP, ImVec2 maxP) {
+        float w = maxP.x - minP.x;
+        float h = maxP.y - minP.y;
+        ImVec2 tabMin(minP.x + w * 0.12f, minP.y + h * 0.20f);
+        ImVec2 tabMax(minP.x + w * 0.48f, minP.y + h * 0.36f);
+        ImVec2 bodyMin(minP.x + w * 0.12f, minP.y + h * 0.30f);
+        ImVec2 bodyMax(minP.x + w * 0.88f, minP.y + h * 0.82f);
+        dl->AddRectFilled(tabMin, tabMax, IM_COL32(130, 134, 142, 255), 4.0f);
+        dl->AddRectFilled(bodyMin, bodyMax, IM_COL32(160, 164, 174, 255), 5.0f);
+        dl->AddRect(bodyMin, bodyMax, IM_COL32(205, 210, 220, 160), 5.0f, 0, 1.2f);
+    };
+
+    auto drawTileLabel = [&](ImDrawList* dl, ImVec2 tileMin, ImVec2 tileMax, const std::string& label) {
+        float maxTextW = (tileMax.x - tileMin.x) - 6.0f;
+        std::string shown = label;
+        if (ImGui::CalcTextSize(shown.c_str()).x > maxTextW && shown.size() > 5) {
+            while (shown.size() > 4 && ImGui::CalcTextSize((shown + "...").c_str()).x > maxTextW) {
+                shown.pop_back();
+            }
+            shown += "...";
+        }
+        ImVec2 tSz = ImGui::CalcTextSize(shown.c_str());
+        float tx = tileMin.x + ((tileMax.x - tileMin.x) - tSz.x) * 0.5f;
+        float ty = tileMax.y - 22.0f;
+        dl->AddText(ImVec2(tx, ty), IM_COL32(235, 238, 245, 255), shown.c_str());
+    };
+
     // 1. Subdirectories
     for (const auto& d : dirs) {
         std::string fullPath = d.path().lexically_normal().generic_string();
         std::string name = d.path().filename().string();
-        if (!searchLower.empty()) {
-            std::string nl = name;
-            std::transform(nl.begin(), nl.end(), nl.begin(), ::tolower);
-            if (nl.find(searchLower) == std::string::npos) continue;
-        }
+        if (!matchesSearch(name)) continue;
 
         bool isSel = (selectedAssetPath == fullPath);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.85f, 0.45f, 1.0f));
-        if (ImGui::Selectable(std::format("[DIR]  {}", name).c_str(), isSel, ImGuiSelectableFlags_AllowDoubleClick)) {
-            selectedAssetPath = fullPath;
-            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                currentAssetsDir = fullPath;
-                selectedAssetPath.clear();
+        ImGui::PushID(fullPath.c_str());
+
+        if (useGridView) {
+            bool clicked = ImGui::Selectable("##FolderTile", isSel, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(tileW, tileH));
+            ImVec2 rMin = ImGui::GetItemRectMin();
+            ImVec2 rMax = ImGui::GetItemRectMax();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            drawFolderIcon(dl, rMin, ImVec2(rMax.x, rMax.y - 22.0f));
+            drawTileLabel(dl, rMin, rMax, name);
+
+            if (clicked) {
+                selectedAssetPath = fullPath;
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    currentAssetsDir = fullPath;
+                    selectedAssetPath.clear();
+                }
             }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Carpeta: %s", fullPath.c_str());
+            }
+            advanceGridCell();
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.85f, 0.45f, 1.0f));
+            if (ImGui::Selectable(std::format("[DIR]  {}", name).c_str(), isSel, ImGuiSelectableFlags_AllowDoubleClick)) {
+                selectedAssetPath = fullPath;
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    currentAssetsDir = fullPath;
+                    selectedAssetPath.clear();
+                }
+            }
+            ImGui::PopStyleColor();
         }
-        ImGui::PopStyleColor();
+        ImGui::PopID();
     }
 
     // 2. Files + Drag & Drop + Context Menu
     for (const auto& f : files) {
         std::string fullPath = f.path().lexically_normal().generic_string();
         std::string name = f.path().filename().string();
-        if (!searchLower.empty()) {
-            std::string nl = name;
-            std::transform(nl.begin(), nl.end(), nl.begin(), ::tolower);
-            if (nl.find(searchLower) == std::string::npos) continue;
-        }
+        if (!matchesSearch(name)) continue;
 
         std::string ext = f.path().extension().string();
         std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
@@ -2612,32 +2955,105 @@ void ModuleEditor::RenderAssetsPanel() {
         const Castor::AssetMeta* meta = App->resources->FindAssetMeta(fullPath);
         Castor::ResourceType resType = meta ? meta->type : Castor::AssetMetaSerializer::DetectAssetType(fullPath);
 
-        const char* badge = "[FILE]";
+        const char* badge = "FILE";
         ImVec4 color(0.75f, 0.78f, 0.82f, 1.0f);
         if (resType == Castor::ResourceType::Model) {
-            badge = "[MODEL]";
+            badge = "MODEL";
             color = ImVec4(0.45f, 0.85f, 1.0f, 1.0f);
         } else if (resType == Castor::ResourceType::Mesh) {
-            badge = "[MESH]";
+            badge = "MESH";
             color = ImVec4(0.40f, 0.95f, 0.75f, 1.0f);
         } else if (resType == Castor::ResourceType::Texture) {
-            badge = "[TEX]";
+            badge = "TEX";
             color = ImVec4(1.0f, 0.75f, 0.35f, 1.0f);
         } else if (ext == SceneSerializer::SCENE_EXTENSION) {
-            badge = "[SCENE]";
+            badge = "SCENE";
             color = ImVec4(0.85f, 0.60f, 1.0f, 1.0f);
         } else if (ext == ".meta") {
-            badge = "[META]";
+            badge = "META";
             color = ImVec4(0.55f, 0.58f, 0.65f, 1.0f);
         }
 
         ImGui::PushID(fullPath.c_str());
 
         bool isSel = (selectedAssetPath == fullPath);
-        ImGui::PushStyleColor(ImGuiCol_Text, color);
-        std::string rowLabel = std::format("{} {}", badge, name);
-        bool clicked = ImGui::Selectable(rowLabel.c_str(), isSel, ImGuiSelectableFlags_AllowDoubleClick);
-        ImGui::PopStyleColor();
+        bool clicked = false;
+
+        if (useGridView) {
+            clicked = ImGui::Selectable("##AssetTile", isSel, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(tileW, tileH));
+            ImVec2 rMin = ImGui::GetItemRectMin();
+            ImVec2 rMax = ImGui::GetItemRectMax();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+
+            ImVec2 iconMin(rMin.x + 10.0f, rMin.y + 8.0f);
+            ImVec2 iconMax(rMax.x - 10.0f, rMax.y - 26.0f);
+            ImVec2 iconCenter((iconMin.x + iconMax.x) * 0.5f, (iconMin.y + iconMax.y) * 0.5f);
+            float iconSize = std::min(iconMax.x - iconMin.x, iconMax.y - iconMin.y);
+
+            ImU32 accentCol = ImGui::ColorConvertFloat4ToU32(color);
+            dl->AddRectFilled(iconMin, iconMax, IM_COL32(36, 39, 48, 220), 6.0f);
+            dl->AddRect(iconMin, iconMax, isSel ? IM_COL32(96, 165, 250, 255) : IM_COL32(65, 70, 86, 180), 6.0f, 0, isSel ? 2.0f : 1.0f);
+
+            GLuint thumbGL = 0;
+            if (resType == Castor::ResourceType::Texture && meta) {
+                if (auto texRes = App->resources->GetTextureResource(meta->uid)) {
+                    if (texRes->IsLoadedInMemory()) {
+                        thumbGL = texRes->GetGLID();
+                    }
+                }
+            }
+
+            if (thumbGL != 0) {
+                float pad = 4.0f;
+                ImVec2 imgMin(iconCenter.x - iconSize * 0.5f + pad, iconCenter.y - iconSize * 0.5f + pad);
+                ImVec2 imgMax(iconCenter.x + iconSize * 0.5f - pad, iconCenter.y + iconSize * 0.5f - pad);
+                dl->AddImage((ImTextureID)(intptr_t)thumbGL, imgMin, imgMax, ImVec2(0, 1), ImVec2(1, 0));
+            } else if (resType == Castor::ResourceType::Model) {
+                float r = iconSize * 0.28f;
+                ImVec2 p0(iconCenter.x, iconCenter.y - r);
+                ImVec2 p1(iconCenter.x + r * 0.9f, iconCenter.y - r * 0.45f);
+                ImVec2 p2(iconCenter.x + r * 0.9f, iconCenter.y + r * 0.55f);
+                ImVec2 p3(iconCenter.x, iconCenter.y + r);
+                ImVec2 p4(iconCenter.x - r * 0.9f, iconCenter.y + r * 0.55f);
+                ImVec2 p5(iconCenter.x - r * 0.9f, iconCenter.y - r * 0.45f);
+                ImVec2 hex[6] = { p0, p1, p2, p3, p4, p5 };
+                dl->AddPolyline(hex, 6, accentCol, ImDrawFlags_Closed, 1.6f);
+                dl->AddLine(p5, iconCenter, accentCol, 1.4f);
+                dl->AddLine(p1, iconCenter, accentCol, 1.4f);
+                dl->AddLine(p3, iconCenter, accentCol, 1.4f);
+            } else if (resType == Castor::ResourceType::Texture) {
+                float r = iconSize * 0.30f;
+                ImVec2 picMin(iconCenter.x - r, iconCenter.y - r * 0.78f);
+                ImVec2 picMax(iconCenter.x + r, iconCenter.y + r * 0.78f);
+                dl->AddRect(picMin, picMax, accentCol, 3.0f, 0, 1.6f);
+                dl->AddCircleFilled(ImVec2(iconCenter.x - r * 0.42f, iconCenter.y - r * 0.25f), r * 0.18f, accentCol);
+                dl->AddTriangleFilled(
+                    ImVec2(picMin.x + 3.0f, picMax.y - 3.0f),
+                    ImVec2(iconCenter.x + r * 0.05f, iconCenter.y - r * 0.05f),
+                    ImVec2(picMax.x - 3.0f, picMax.y - 3.0f),
+                    IM_COL32(255, 190, 90, 170));
+            } else {
+                ImVec2 bSz = ImGui::CalcTextSize(badge);
+                dl->AddText(ImVec2(iconCenter.x - bSz.x * 0.5f, iconCenter.y - bSz.y * 0.5f), accentCol, badge);
+            }
+
+            // Extension tag in corner of tile
+            std::string extTag = ext;
+            if (!extTag.empty() && extTag[0] == '.') extTag.erase(0, 1);
+            std::transform(extTag.begin(), extTag.end(), extTag.begin(), ::toupper);
+            if (!extTag.empty()) {
+                ImVec2 eSz = ImGui::CalcTextSize(extTag.c_str());
+                dl->AddText(ImVec2(iconMax.x - eSz.x - 5.0f, iconMin.y + 3.0f), IM_COL32(190, 198, 215, 190), extTag.c_str());
+            }
+
+            drawTileLabel(dl, rMin, rMax, name);
+            advanceGridCell();
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Text, color);
+            std::string rowLabel = std::format("[{}] {}", badge, name);
+            clicked = ImGui::Selectable(rowLabel.c_str(), isSel, ImGuiSelectableFlags_AllowDoubleClick);
+            ImGui::PopStyleColor();
+        }
 
         if (clicked) {
             selectedAssetPath = fullPath;
@@ -2673,13 +3089,20 @@ void ModuleEditor::RenderAssetsPanel() {
             ImGui::EndDragDropSource();
         }
 
-        if (ImGui::IsItemHovered() && meta) {
+        if (ImGui::IsItemHovered()) {
             ImGui::BeginTooltip();
             ImGui::Text("Archivo: %s", fullPath.c_str());
-            ImGui::Text("UUID:    %s", Castor::UUID::ToHexString(meta->uid).c_str());
-            ImGui::Text("Library: %s", meta->libraryFile.empty() ? "(N/A)" : meta->libraryFile.c_str());
-            if (!meta->subMeshes.empty()) {
-                ImGui::Text("Sub-mallas: %zu", meta->subMeshes.size());
+            if (meta) {
+                ImGui::Text("UUID:    %s", Castor::UUID::ToHexString(meta->uid).c_str());
+                ImGui::Text("Library: %s", meta->libraryFile.empty() ? "(N/A)" : meta->libraryFile.c_str());
+                if (!meta->subMeshes.empty()) {
+                    ImGui::Text("Sub-mallas: %zu (selecciona el modelo para arrastrar sub-mallas)", meta->subMeshes.size());
+                }
+            }
+            if (resType == Castor::ResourceType::Model || resType == Castor::ResourceType::Mesh) {
+                ImGui::TextDisabled("Arrastra al Viewport / Hierarchy o haz doble clic para cargar en escena.");
+            } else if (resType == Castor::ResourceType::Texture) {
+                ImGui::TextDisabled("Arrastra sobre un GameObject en el Viewport o al Inspector para aplicar.");
             }
             ImGui::EndTooltip();
         }
@@ -2712,8 +3135,8 @@ void ModuleEditor::RenderAssetsPanel() {
             ImGui::EndPopup();
         }
 
-        // Show sub-meshes inside a Model as draggable mesh items!
-        if (resType == Castor::ResourceType::Model && meta && !meta->subMeshes.empty()) {
+        // In compact list view, keep sub-meshes indented right under the model
+        if (!useGridView && resType == Castor::ResourceType::Model && meta && !meta->subMeshes.empty()) {
             ImGui::Indent(20.0f);
             for (size_t smIdx = 0; smIdx < meta->subMeshes.size(); ++smIdx) {
                 const auto& sm = meta->subMeshes[smIdx];
@@ -2743,7 +3166,52 @@ void ModuleEditor::RenderAssetsPanel() {
         ImGui::PopID();
     }
 
-    ImGui::EndChild();
+    if (dirs.empty() && files.empty()) {
+        ImGui::TextDisabled("(Carpeta vacia - arrastra archivos .fbx o texturas desde tu PC aqui para importarlos)");
+    }
+
+    ImGui::EndChild(); // AssetsFileList
+
+    // Sub-meshes quick drag strip when a Model is selected in Grid View
+    if (selectedModelMeta) {
+        ImGui::BeginChild("SelectedModelSubMeshes", ImVec2(0.0f, 32.0f), false, ImGuiWindowFlags_HorizontalScrollbar);
+        ImGui::TextDisabled("Sub-mallas:");
+        for (size_t smIdx = 0; smIdx < selectedModelMeta->subMeshes.size(); ++smIdx) {
+            const auto& sm = selectedModelMeta->subMeshes[smIdx];
+            if (sm.uid == Castor::INVALID_UID) continue;
+            ImGui::SameLine();
+            ImGui::PushID(static_cast<int>(smIdx));
+            std::string chip = sm.name.empty() ? std::format("Mesh_{}", smIdx) : sm.name;
+            ImGui::SmallButton(chip.c_str());
+            if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+                Castor::UID subUID = sm.uid;
+                ImGui::SetDragDropPayload("ASSET_MESH", &subUID, sizeof(Castor::UID));
+                ImGui::Text("Malla: %s", chip.c_str());
+                ImGui::EndDragDropSource();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Arrastra esta sub-malla al Viewport, Hierarchy o Inspector.");
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+    }
+
+    // Bottom status bar + Unity-style icon zoom slider
+    ImGui::Separator();
+    ImGui::TextDisabled("%s", selectedAssetPath.empty() ? "Arrastra .fbx / texturas a la ventana para anadirlos a Assets" : selectedAssetPath.c_str());
+    float sliderWidth = 110.0f;
+    float rightX = ImGui::GetWindowWidth() - sliderWidth - 10.0f;
+    if (rightX > ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + 12.0f) {
+        ImGui::SameLine(rightX);
+        ImGui::SetNextItemWidth(sliderWidth);
+        ImGui::SliderFloat("##AssetTileZoom", &assetTileSize, 20.0f, 120.0f, "");
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Tamano de iconos (izquierda = lista compacta)");
+        }
+    }
+
+    ImGui::EndChild(); // AssetsRightPane
 
     // Open confirmation popup when deletion was requested from context menu
     if (!pendingDeleteAssetPath.empty() && !ImGui::IsPopupOpen("Confirmar Eliminacion##Assets")) {

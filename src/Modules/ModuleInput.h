@@ -1,8 +1,9 @@
-#include <vector>
 #pragma once
 
 #include "Core/Module.h"
 #include <glm/glm.hpp>
+#include <string>
+#include <vector>
 
 class ModuleInput : public Module {
 public:
@@ -25,9 +26,13 @@ public:
     float GetMouseWheel() const { return mouseWheel; }
 
 private:
+    void ProcessDroppedFiles();
+
     glm::vec2 mousePos{0.0f, 0.0f};
     glm::vec2 mouseDelta{0.0f, 0.0f};
     float mouseWheel = 0.0f;
     std::vector<bool> prevKeyboardState;
     std::vector<bool> currentKeyboardState;
+    std::vector<std::string> pendingDroppedFiles;
+    bool dropSessionActive = false;
 };

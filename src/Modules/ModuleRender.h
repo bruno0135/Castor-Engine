@@ -50,6 +50,7 @@ public:
     // Frustum Culling & Visibility configuration
     bool frustumCulling = true;           // Activar / desactivar Frustum Culling
     bool useOctree = true;                // Utilizar aceleración espacial Octree para el culling
+    bool cullWithSceneCamera = true;      // Si hay cámara de escena en Editor, usar su frustum para descartar objetos fuera de rango
     bool freezeFrustum = false;           // Congelar el frustum para depuración visual
     bool showFrozenFrustum = true;        // Dibujar el frustum congelado en wireframe
     bool showCullingColors = false;       // Colorear AABBs según visibilidad (Verde = visible, Rojo = descartado)
@@ -59,6 +60,10 @@ public:
     int renderedMeshes = 0;
     int culledMeshes = 0;
     float cullingPercentage = 0.0f;
+    size_t frustumNodeTests = 0;
+    size_t frustumObjectTests = 0;
+    size_t frustumTotalTests = 0;
+    float frustumCullingTimeMs = 0.0f;
 
     const Frustum& GetActiveFrustum() const { return activeFrustum; }
     const Frustum& GetFrozenFrustum() const { return frozenFrustum; }
@@ -79,6 +84,11 @@ public:
     void SetActiveCamera(class CameraComponent* cam) { activeCamera = cam; }
     bool IsUsingEditorCamera() const { return activeCamera == nullptr; }
     void SetUseEditorCamera() { activeCamera = nullptr; }
+
+    // Scene Camera used for Frustum Culling when viewing from Editor Free Camera
+    class CameraComponent* GetCullingCamera() const { return cullingCamera; }
+    void SetCullingCamera(class CameraComponent* cam) { cullingCamera = cam; }
+    class CameraComponent* ResolveCullingCamera();
 
     // Live Camera Preview
     void RenderCameraPreview(class CameraComponent* cam);
@@ -113,6 +123,7 @@ private:
     void RenderScene();
 
     class CameraComponent* activeCamera = nullptr;
+    class CameraComponent* cullingCamera = nullptr;
     std::unique_ptr<Framebuffer> previewFramebuffer;
     glm::mat4 currentViewMatrix{1.0f};
     glm::mat4 currentProjectionMatrix{1.0f};

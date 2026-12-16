@@ -58,6 +58,9 @@ public:
     glm::vec3 GetUp() const;
     glm::vec3 GetRight() const;
 
+    // Static GameObjects cannot move / rotate / scale during Play mode
+    bool IsLockedByStaticInPlayMode() const;
+
 private:
     void RecalculateLocalMatrix() const;
     void RecalculateGlobalMatrix() const;

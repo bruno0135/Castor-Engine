@@ -87,7 +87,7 @@ private:
     // Projection parameters
     float fov = 60.0f;               // Vertical FOV in degrees
     float nearPlane = 0.1f;          // Near clipping distance
-    float farPlane = 1000.0f;        // Far clipping distance
+    float farPlane = 60.0f;          // Far clipping distance
     float aspectRatio = 16.0f / 9.0f;// Aspect ratio (width / height)
 
     bool isOrthographic = false;     // Perspective by default

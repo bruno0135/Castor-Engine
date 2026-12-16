@@ -41,9 +41,13 @@ public:
     // --- Spatial Acceleration Structure (Octree) ---
     Octree* GetOctree() const { return octree.get(); }
     void RebuildOctree();
+    void OnStaticStateChanged();
+    void SetAllStatic(bool isStatic);
     void InsertGameObject(GameObject* go);
     void RemoveGameObject(GameObject* go);
     void UpdateGameObject(GameObject* go);
+    size_t GetStaticMeshCount() const;
+    size_t GetTotalMeshCount() const;
 
     // Raycasting & Mouse Picking (3D selection via Octree and Ray-AABB / Ray-Triangle)
     GameObject* CastRay(const struct Ray& ray, float& outHitDist, bool testTriangles = true);
@@ -61,6 +65,13 @@ public:
     const glm::vec3& GetLastHitPoint() const { return lastHitPoint; }
     float GetLastHitDistance() const { return lastHitDist; }
     GameObject* GetLastHitGameObject() const { return lastHitGO; }
+    size_t GetLastRayNodeTests() const { return lastRayNodeTests; }
+    size_t GetLastRayObjectAABBTests() const { return lastRayObjectAABBTests; }
+    size_t GetLastRayTotalTests() const { return lastRayNodeTests + lastRayObjectAABBTests; }
+    size_t GetLastRayMeshTests() const { return lastRayMeshTests; }
+    size_t GetLastRayTotalSceneMeshes() const { return lastRayTotalSceneMeshes; }
+    float GetLastRayTimeMs() const { return lastRayTimeMs; }
+    bool DidLastRayUseOctree() const { return lastRayUsedOctree; }
     void DrawDebugRay(const glm::mat4& view, const glm::mat4& projection) const;
 
     // Queue deferred operations to prevent modifying hierarchy during traversal
@@ -111,6 +122,8 @@ public:
 
 private:
     void CollectGeometryGameObjects(GameObject* go, std::vector<GameObject*>& outList) const;
+    void CollectStaticGeometryGameObjects(GameObject* go, std::vector<GameObject*>& outList) const;
+    void CollectDynamicGeometryGameObjects(GameObject* go, std::vector<GameObject*>& outList) const;
     void ResetSceneReferences();
     void LoadStartupScene();
 
@@ -134,6 +147,7 @@ private:
     std::vector<ReparentRequest> pendingReparents;
     std::vector<GameObject*> pendingDestroys;
     bool isCleanedUp = false;
+    bool isBulkLoading = false;
 
     std::string currentScenePath;
     std::string pendingLoadScenePath;
@@ -156,4 +170,10 @@ private:
     glm::vec3 lastHitPoint{ 0.0f };
     float lastHitDist = -1.0f;
     GameObject* lastHitGO = nullptr;
+    size_t lastRayNodeTests = 0;
+    size_t lastRayObjectAABBTests = 0;
+    size_t lastRayMeshTests = 0;
+    size_t lastRayTotalSceneMeshes = 0;
+    float lastRayTimeMs = 0.0f;
+    bool lastRayUsedOctree = false;
 };

@@ -1,5 +1,7 @@
 #include "ComponentTransform.h"
 #include "GameObject.h"
+#include "Core/Application.h"
+#include "Modules/ModuleScene.h"
 
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/euler_angles.hpp>
@@ -21,52 +23,66 @@ bool ComponentTransform::CleanUp() {
     return true;
 }
 
+bool ComponentTransform::IsLockedByStaticInPlayMode() const {
+    return App && App->scene && App->scene->IsInPlayMode() && owner && owner->IsStaticInHierarchy();
+}
+
 void ComponentTransform::SetPosition(const glm::vec3& pos) {
+    if (IsLockedByStaticInPlayMode()) return;
     position = pos;
     MarkDirty();
 }
 
 void ComponentTransform::SetPosition(float x, float y, float z) {
+    if (IsLockedByStaticInPlayMode()) return;
     position = glm::vec3(x, y, z);
     MarkDirty();
 }
 
 void ComponentTransform::SetRotation(const glm::vec3& eulerDegrees) {
+    if (IsLockedByStaticInPlayMode()) return;
     rotation = eulerDegrees;
     MarkDirty();
 }
 
 void ComponentTransform::SetRotation(float x, float y, float z) {
+    if (IsLockedByStaticInPlayMode()) return;
     rotation = glm::vec3(x, y, z);
     MarkDirty();
 }
 
 void ComponentTransform::SetScale(const glm::vec3& scl) {
+    if (IsLockedByStaticInPlayMode()) return;
     scale = scl;
     MarkDirty();
 }
 
 void ComponentTransform::SetScale(float x, float y, float z) {
+    if (IsLockedByStaticInPlayMode()) return;
     scale = glm::vec3(x, y, z);
     MarkDirty();
 }
 
 void ComponentTransform::SetScale(float uniformScale) {
+    if (IsLockedByStaticInPlayMode()) return;
     scale = glm::vec3(uniformScale, uniformScale, uniformScale);
     MarkDirty();
 }
 
 void ComponentTransform::Translate(const glm::vec3& delta) {
+    if (IsLockedByStaticInPlayMode()) return;
     position += delta;
     MarkDirty();
 }
 
 void ComponentTransform::Rotate(const glm::vec3& eulerDeltaDegrees) {
+    if (IsLockedByStaticInPlayMode()) return;
     rotation += eulerDeltaDegrees;
     MarkDirty();
 }
 
 void ComponentTransform::Reset() {
+    if (IsLockedByStaticInPlayMode()) return;
     position = glm::vec3(0.0f);
     rotation = glm::vec3(0.0f);
     scale = glm::vec3(1.0f);
@@ -180,6 +196,7 @@ void ComponentTransform::Decompose(const glm::mat4& mat, glm::vec3& position, gl
 }
 
 void ComponentTransform::SetLocalMatrix(const glm::mat4& mat) {
+    if (IsLockedByStaticInPlayMode()) return;
     Decompose(mat, position, rotation, scale);
     MarkDirty();
 }

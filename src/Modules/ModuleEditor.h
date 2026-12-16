@@ -20,6 +20,9 @@ public:
     UpdateStatus PostUpdate() override;
     bool CleanUp() override;
 
+    const std::string& GetCurrentAssetsDir() const { return currentAssetsDir; }
+    void SelectAssetInBrowser(const std::string& assetPath, bool openAssetsPanel = true);
+
 private:
     void RenderDockspace();
     void RenderViewportPanel();
@@ -58,9 +61,24 @@ private:
     bool isCleanedUp = false;
 
     // Assets browser state
+    enum class AssetFavoriteFilter {
+        None = 0,
+        AllAssets,
+        Models,
+        Meshes,
+        Textures,
+        Scenes
+    };
     std::string currentAssetsDir;
     std::string selectedAssetPath;
     std::string pendingDeleteAssetPath;
+    AssetFavoriteFilter assetFavoriteFilter = AssetFavoriteFilter::None;
+    float assetTileSize = 76.0f;
+
+    // Static parenting confirmation popup state
+    GameObject* pendingStaticTarget = nullptr;
+    bool pendingStaticValue = false;
+    bool openStaticChildrenPopup = false;
 
     // Scene save/load UI state
     bool openSaveSceneAsPopup = false;

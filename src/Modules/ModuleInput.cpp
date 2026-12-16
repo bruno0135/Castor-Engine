@@ -1,17 +1,15 @@
 #include "ModuleInput.h"
 #include "Core/Application.h"
 #include "ModuleWindow.h"
-#include "ModuleModelLoader.h"
-#include "ModuleRender.h"
+#include "ModuleEditor.h"
 #include "Modules/ModuleResources.h"
-#include "Renderer/TextureLoader.h"
-#include "Scene/GameObject.h"
-#include "Scene/ComponentTexture.h"
+#include "Resources/AssetMeta.h"
+#include "Scene/SceneSerializer.h"
 #include <SDL3/SDL.h>
 #include <imgui_impl_sdl3.h>
 #include <filesystem>
 #include <algorithm>
-#include <functional>
+#include <format>
 
 ModuleInput::ModuleInput() = default;
 
@@ -71,82 +69,156 @@ UpdateStatus ModuleInput::PreUpdate() {
             }
             break;
 
+        case SDL_EVENT_DROP_BEGIN:
+            dropSessionActive = true;
+            pendingDroppedFiles.clear();
+            break;
+
         case SDL_EVENT_DROP_FILE: {
             if (event.drop.data) {
-                std::string filePath = event.drop.data;
-                LOG("[Drag & Drop] File dropped on window: '{}'", filePath);
-
-                std::filesystem::path p(filePath);
-                std::string ext = p.extension().string();
-                std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-
-                if (ext == ".cmodel" || ext == ".cmesh" || ext == ".fbx" || ext == ".obj" || ext == ".dae" || ext == ".blend" || ext == ".3ds" || ext == ".ply" || ext == ".stl" || ext == ".gltf" || ext == ".glb") {
-                    LOG("[Drag & Drop] Detected 3D model file ('{}'). Importing via Assimp...", ext);
-                    if (App->modelLoader) {
-                        App->modelLoader->LoadModel(filePath);
-                    }
-                } else if (ext == ".ctex" || ext == ".png" || ext == ".dds" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp") {
-                    LOG("[Drag & Drop] Detected texture file: '{}'", filePath);
-                    std::shared_ptr<Castor::ResourceTexture> resTex = (App && App->resources)
-                        ? App->resources->GetOrLoadTexture(filePath)
-                        : nullptr;
-                    auto tex = resTex ? resTex->GetTexture() : TextureLoader::LoadTexture(filePath);
-                    if (tex) {
-                        GameObject* target = App ? App->GetSelectedGameObject() : nullptr;
-                        if (target) {
-                            // Assign texture directly to selected GameObject's ComponentTexture
-                            auto* compTex = target->GetComponent<ComponentTexture>();
-                            if (!compTex) {
-                                compTex = target->AddComponent<ComponentTexture>();
-                            }
-                            if (resTex) {
-                                compTex->SetResource(resTex);
-                            } else {
-                                compTex->SetTexture(tex);
-                                compTex->SetPath(filePath);
-                            }
-                            compTex->useCheckerboard = false;
-
-                            // Also assign to any child GameObjects in hierarchy
-                            std::function<void(GameObject*)> applyRecursive = [&](GameObject* go) {
-                                for (const auto& ch : go->GetChildren()) {
-                                    if (auto* ct = ch->GetComponent<ComponentTexture>()) {
-                                        if (resTex) {
-                                            ct->SetResource(resTex);
-                                        } else {
-                                            ct->SetTexture(tex);
-                                            ct->SetPath(filePath);
-                                        }
-                                        ct->useCheckerboard = false;
-                                    }
-                                    applyRecursive(ch.get());
-                                }
-                            };
-                            applyRecursive(target);
-                            LOG("[Drag & Drop] Applied texture '{}' to selected GameObject '{}'!", p.filename().string(), target->GetName());
-                        } else {
-                            LOG("[Drag & Drop] No GameObject selected. Set active fallback texture to '{}'", p.filename().string());
-                        }
-
-                        if (App && App->render) {
-                            App->render->activeTexture = tex;
-                            App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
-                            App->render->textureEnabled = true;
-                        }
-                    }
-                } else {
-                    LOG("[Drag & Drop Warning] Unsupported file type: '{}'", ext);
-                }
+                pendingDroppedFiles.emplace_back(event.drop.data);
             }
             break;
         }
+
+        case SDL_EVENT_DROP_COMPLETE:
+            dropSessionActive = false;
+            ProcessDroppedFiles();
+            break;
 
         default:
             break;
         }
     }
 
+    if (!dropSessionActive && !pendingDroppedFiles.empty()) {
+        ProcessDroppedFiles();
+    }
+
     return UPDATE_CONTINUE;
+}
+
+void ModuleInput::ProcessDroppedFiles() {
+    if (pendingDroppedFiles.empty()) return;
+
+    std::vector<std::string> files = std::move(pendingDroppedFiles);
+    pendingDroppedFiles.clear();
+
+    std::string assetsRoot = (App && App->resources) ? App->resources->GetAssetsDirectory() : "Assets";
+    std::string targetDir = (App && App->editor && !App->editor->GetCurrentAssetsDir().empty())
+        ? App->editor->GetCurrentAssetsDir()
+        : assetsRoot;
+
+    std::error_code ec;
+    std::filesystem::create_directories(targetDir, ec);
+
+    auto toLower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    };
+
+    auto isSupportedExt = [&](const std::string& ext) -> int {
+        // Priority: 1 = texture (compile first), 2 = mesh, 3 = model, 4 = scene, 0 = unsupported
+        if (ext == ".ctex" || ext == ".png" || ext == ".dds" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp") {
+            return 1;
+        }
+        if (ext == ".cmesh") {
+            return 2;
+        }
+        if (ext == ".cmodel" || ext == ".fbx" || ext == ".obj" || ext == ".dae" || ext == ".blend" || ext == ".3ds" || ext == ".ply" || ext == ".stl" || ext == ".gltf" || ext == ".glb") {
+            return 3;
+        }
+        if (ext == SceneSerializer::SCENE_EXTENSION) {
+            return 4;
+        }
+        return 0;
+    };
+
+    // Expand directories if any directory was dropped
+    struct PendingAsset {
+        std::filesystem::path srcPath;
+        int priority = 0;
+    };
+    std::vector<PendingAsset> toImport;
+
+    for (const auto& rawPath : files) {
+        std::filesystem::path p(rawPath);
+        if (!std::filesystem::exists(p, ec)) continue;
+
+        if (std::filesystem::is_directory(p, ec)) {
+            for (auto it = std::filesystem::recursive_directory_iterator(p, ec);
+                 !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+                if (!it->is_regular_file(ec)) continue;
+                std::string ext = toLower(it->path().extension().string());
+                int prio = isSupportedExt(ext);
+                if (prio > 0) {
+                    toImport.push_back({ it->path(), prio });
+                }
+            }
+        } else if (std::filesystem::is_regular_file(p, ec)) {
+            std::string ext = toLower(p.extension().string());
+            int prio = isSupportedExt(ext);
+            if (prio > 0) {
+                toImport.push_back({ p, prio });
+            } else {
+                LOG("[Drag & Drop Warning] Unsupported file type for Assets import: '{}'", ext);
+            }
+        }
+    }
+
+    if (toImport.empty()) return;
+
+    // Import textures before models so ModelImporter can resolve matching diffuse textures
+    std::stable_sort(toImport.begin(), toImport.end(), [](const PendingAsset& a, const PendingAsset& b) {
+        return a.priority < b.priority;
+    });
+
+    std::filesystem::path canonAssetsRoot = std::filesystem::weakly_canonical(assetsRoot, ec);
+    std::string canonAssetsStr = toLower(canonAssetsRoot.generic_string());
+    if (!canonAssetsStr.empty() && canonAssetsStr.back() != '/') {
+        canonAssetsStr.push_back('/');
+    }
+
+    std::string lastImportedPath;
+    for (const auto& item : toImport) {
+        std::filesystem::path src = item.srcPath;
+        std::filesystem::path canonSrc = std::filesystem::weakly_canonical(src, ec);
+        std::string canonSrcStr = toLower(canonSrc.generic_string());
+
+        bool alreadyInAssets = !canonAssetsStr.empty() &&
+            (canonSrcStr.rfind(canonAssetsStr, 0) == 0);
+
+        std::filesystem::path dest = src;
+        if (!alreadyInAssets) {
+            std::filesystem::path destDirPath(targetDir);
+            std::string stem = src.stem().string();
+            std::string ext = src.extension().string();
+            dest = destDirPath / src.filename();
+
+            int counter = 1;
+            while (std::filesystem::exists(dest, ec)) {
+                dest = destDirPath / std::format("{}_{}{}", stem, counter++, ext);
+            }
+
+            if (!std::filesystem::copy_file(src, dest, std::filesystem::copy_options::none, ec) || ec) {
+                LOG("[Drag & Drop Error] Failed copying '{}' to '{}': {}",
+                    src.string(), dest.string(), ec.message());
+                continue;
+            }
+        }
+
+        std::string destGeneric = dest.lexically_normal().generic_string();
+        if (item.priority != 4 && App && App->resources) {
+            App->resources->ImportAsset(destGeneric, false);
+        }
+        lastImportedPath = destGeneric;
+        LOG("[Assets] Imported '{}' into '{}' (not loaded into scene; drag from Assets to instantiate)",
+            src.filename().string(), destGeneric);
+    }
+
+    if (!lastImportedPath.empty() && App && App->editor) {
+        App->editor->SelectAssetInBrowser(lastImportedPath, true);
+    }
 }
 
 bool ModuleInput::IsKeyDown(int scancode) const {

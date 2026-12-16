@@ -2,6 +2,7 @@
 #include "ComponentTransform.h"
 #include "ComponentMesh.h"
 #include "Core/Application.h"
+#include "Modules/ModuleScene.h"
 #include <algorithm>
 
 uint32_t GameObject::GenerateUniqueId() {
@@ -87,6 +88,48 @@ bool GameObject::IsActiveInHierarchy() const {
     return true;
 }
 
+bool GameObject::IsStaticInHierarchy() const {
+    if (isStatic) {
+        return true;
+    }
+    if (parent != nullptr) {
+        return parent->IsStaticInHierarchy();
+    }
+    return false;
+}
+
+bool GameObject::HasStaticDescendant() const {
+    for (const auto& child : children) {
+        if (!child) continue;
+        if (child->IsStatic() || child->HasStaticDescendant()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void GameObject::SetStaticInternal(bool s, bool propagateToChildren, bool& outChanged) {
+    if (isStatic != s) {
+        isStatic = s;
+        outChanged = true;
+    }
+    if (propagateToChildren) {
+        for (const auto& child : children) {
+            if (child) {
+                child->SetStaticInternal(s, true, outChanged);
+            }
+        }
+    }
+}
+
+void GameObject::SetStatic(bool s, bool propagateToChildren) {
+    bool changed = false;
+    SetStaticInternal(s, propagateToChildren, changed);
+    if (changed && App && App->scene) {
+        App->scene->OnStaticStateChanged();
+    }
+}
+
 void GameObject::Update() {
     // If this GameObject is inactive, do not update its components or children
     if (!isActive) {
@@ -138,6 +181,9 @@ bool GameObject::IsDescendantOf(const GameObject* potentialAncestor) const {
 
 void GameObject::SetParent(GameObject* newParent) {
     if (newParent == parent) {
+        return;
+    }
+    if (App && App->scene && App->scene->IsInPlayMode() && IsStaticInHierarchy()) {
         return;
     }
     // Prevent setting self as parent or creating cyclic parent-child loops
