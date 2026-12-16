@@ -7,6 +7,16 @@
 #include "Core/Globals.h"
 #include <functional>
 
+namespace {
+    // true si node es ancestor o cuelga de el
+    bool IsSameOrDescendant(const GameObject* node, const GameObject* ancestor) {
+        for (; node != nullptr; node = node->GetParent()) {
+            if (node == ancestor) return true;
+        }
+        return false;
+    }
+}
+
 ModuleScene::ModuleScene() = default;
 
 ModuleScene::~ModuleScene() {
@@ -71,8 +81,12 @@ GameObject* ModuleScene::CreateGameObject(const std::string& name, GameObject* p
 bool ModuleScene::DestroyGameObject(GameObject* go) {
     if (!go || go == rootGameObject.get()) return false;
 
-    if (selectedGameObject == go) {
+    // La seleccion y el ultimo raycast pueden apuntar a un hijo del objeto borrado
+    if (IsSameOrDescendant(selectedGameObject, go)) {
         selectedGameObject = nullptr;
+    }
+    if (IsSameOrDescendant(lastHitGO, go)) {
+        lastHitGO = nullptr;
     }
 
     RemoveGameObject(go);
@@ -103,7 +117,19 @@ void ModuleScene::ProcessDeferredActions() {
     pendingReparents.clear();
 
     // 2. Process pending destroy operations
+    // Quitar duplicados e hijos de otro objeto en cola para no borrar memoria ya liberada
+    std::vector<GameObject*> toDestroy;
     for (GameObject* go : pendingDestroys) {
+        bool covered = false;
+        for (GameObject* other : pendingDestroys) {
+            if (other != go && IsSameOrDescendant(go, other)) covered = true;
+        }
+        for (GameObject* added : toDestroy) {
+            if (added == go) covered = true;
+        }
+        if (!covered) toDestroy.push_back(go);
+    }
+    for (GameObject* go : toDestroy) {
         DestroyGameObject(go);
     }
     pendingDestroys.clear();

@@ -1,6 +1,9 @@
 #include "ComponentTransform.h"
 #include "GameObject.h"
 
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/euler_angles.hpp>
+
 ComponentTransform::ComponentTransform(GameObject* owner)
     : Component(owner, ComponentType::Transform) {
 }
@@ -170,8 +173,10 @@ void ComponentTransform::SetLocalMatrix(const glm::mat4& mat) {
     }
 
     glm::mat3 rotMat(col0, col1, col2);
-    glm::quat q = glm::quat_cast(rotMat);
-    rotation = glm::degrees(glm::eulerAngles(q));
+    // Mismo orden (X, Y, Z) que usa CalculateLocalMatrix
+    glm::vec3 radians(0.0f);
+    glm::extractEulerAngleXYZ(glm::mat4(rotMat), radians.x, radians.y, radians.z);
+    rotation = glm::degrees(radians);
 
     MarkDirty();
 }

@@ -728,9 +728,7 @@ void ModuleEditor::RenderHierarchyPanel() {
     if (ImGui::Button("Delete Selected")) {
         GameObject* selected = App->GetSelectedGameObject();
         if (selected && selected->GetParent()) {
-            GameObject* p = selected->GetParent();
-            App->SetSelectedGameObject(nullptr);
-            p->DeleteChild(selected);
+            App->scene->QueueDestroy(selected);
         }
     }
     if (!canDelete) ImGui::EndDisabled();
@@ -744,20 +742,18 @@ void ModuleEditor::RenderHierarchyPanel() {
     GameObject* reparentTarget = nullptr;
     RenderHierarchyNode(root, searchFilter, toDelete, reparentChild, reparentTarget);
 
-    if (toDelete && toDelete->GetParent()) {
-        if (App->GetSelectedGameObject() == toDelete) {
-            App->SetSelectedGameObject(nullptr);
-        }
-        toDelete->GetParent()->DeleteChild(toDelete);
+    // Los cambios de jerarquia se aplican fuera del recorrido del arbol
+    if (toDelete) {
+        App->scene->QueueDestroy(toDelete);
     }
     if (reparentChild && reparentTarget) {
-        reparentChild->SetParent(reparentTarget);
+        App->scene->QueueReparent(reparentChild, reparentTarget);
     }
     if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("HIERARCHY_GAMEOBJECT")) {
             GameObject* droppedGO = *(GameObject**)payload->Data;
             if (droppedGO && droppedGO != root) {
-                droppedGO->SetParent(root);
+                App->scene->QueueReparent(droppedGO, root);
             }
         }
         ImGui::EndDragDropTarget();
@@ -880,7 +876,8 @@ void ModuleEditor::RenderHierarchyNode(GameObject* go, const char* searchFilter,
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("HIERARCHY_GAMEOBJECT")) {
             GameObject* droppedGO = *(GameObject**)payload->Data;
             if (droppedGO && droppedGO != go) {
-                droppedGO->SetParent(go);
+                reparentChild = droppedGO;
+                reparentTarget = go;
             }
         }
         ImGui::EndDragDropTarget();
