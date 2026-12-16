@@ -38,6 +38,8 @@ public:
     // --- Lifecycle & Update ---
     bool Init();
     void Update();
+    // Recorre la jerarquia llamando Component::GameUpdate (solo en modo Play)
+    void GameUpdate(float gameDeltaTime);
     bool CleanUp();
 
     // --- Transform convenience ---

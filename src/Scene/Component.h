@@ -20,6 +20,8 @@ public:
     // Lifecycle
     virtual bool Init();
     virtual void Update();
+    // Logica de juego: solo se llama mientras la escena esta en Play (no en pausa ni en edicion)
+    virtual void GameUpdate(float gameDeltaTime) { (void)gameDeltaTime; }
     virtual bool CleanUp();
 
     // Activation

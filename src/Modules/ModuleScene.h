@@ -10,6 +10,13 @@
 class GameObject;
 class Octree;
 
+// Estado de simulacion del editor
+enum class PlayState {
+    Stopped = 0, // Modo edicion
+    Playing,
+    Paused
+};
+
 class ModuleScene : public Module {
 public:
     ModuleScene();
@@ -77,6 +84,28 @@ public:
     void RequestNewScene() { pendingNewScene = true; }
 
     const std::string& GetCurrentScenePath() const { return currentScenePath; }
+
+    // --- Simulation state (Play / Pause / Step / Stop) ---
+    // Las peticiones se aplican al inicio del siguiente frame (PreUpdate)
+    static constexpr const char* PLAY_BACKUP_PATH = "Library/Temp/PlayModeBackup.scene";
+
+    void Play();        // Guarda la escena y empieza a simular (o reanuda si esta en pausa)
+    void Pause();       // Congela la simulacion
+    void TogglePause();
+    void Step();        // Avanza exactamente un frame y queda en pausa
+    void Stop();        // Para y restaura la escena guardada al pulsar Play
+
+    PlayState GetPlayState() const { return playState; }
+    bool IsInPlayMode() const { return playState != PlayState::Stopped; }
+    bool IsPaused() const { return playState == PlayState::Paused; }
+
+    // Reloj de juego: solo avanza mientras se simula
+    float GetGameTime() const { return gameTime; }
+    float GetGameDeltaTime() const { return gameDeltaTime; }
+    float GetRealDeltaTime() const { return realDeltaTime; }
+    uint64_t GetGameFrameCount() const { return gameFrameCount; }
+    float timeScale = 1.0f;
+    static constexpr float STEP_DELTA_TIME = 1.0f / 60.0f;
     static std::string MakeScenePath(const std::string& sceneName);
     static std::vector<std::string> ListSceneFiles();
 
@@ -84,6 +113,14 @@ private:
     void CollectGeometryGameObjects(GameObject* go, std::vector<GameObject*>& outList) const;
     void ResetSceneReferences();
     void LoadStartupScene();
+
+    enum class PlayRequest { None, Play, Pause, Resume, Step, Stop };
+    void ProcessPlayRequest();
+    void EnterPlayMode();
+    void ExitPlayMode();
+    bool RestorePlaySnapshot();
+    void DiscardPlayMode();
+    void UpdateRealDeltaTime();
 
 private:
     std::unique_ptr<GameObject> rootGameObject;
@@ -101,6 +138,17 @@ private:
     std::string currentScenePath;
     std::string pendingLoadScenePath;
     bool pendingNewScene = false;
+
+    // Simulation state
+    PlayState playState = PlayState::Stopped;
+    PlayRequest pendingPlayRequest = PlayRequest::None;
+    bool stepRequested = false;
+    std::string playSnapshot;        // Escena en memoria antes de pulsar Play
+    float gameTime = 0.0f;
+    float gameDeltaTime = 0.0f;
+    float realDeltaTime = 0.0f;
+    uint64_t gameFrameCount = 0;
+    uint64_t lastFrameTicks = 0;
 
     // Last raycast selection data
     Ray lastRay;

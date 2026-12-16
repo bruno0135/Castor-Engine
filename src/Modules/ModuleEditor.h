@@ -32,6 +32,7 @@ private:
     void RenderAssetsFolderTree(const std::string& dirPath);
     void RenderAboutModal();
     void RenderSaveSceneAsPopup();
+    void RenderPlayToolbar();
 
     GameObject* CreatePrimitiveObject(const std::string& name, Castor::ProceduralPrimitiveKind kind, GameObject* parent = nullptr);
     GameObject* CreatePrimitiveObject(const std::string& name, std::shared_ptr<class Mesh> mesh, GameObject* parent = nullptr);

@@ -108,6 +108,22 @@ void GameObject::Update() {
     }
 }
 
+void GameObject::GameUpdate(float gameDeltaTime) {
+    if (!isActive) {
+        return;
+    }
+    for (auto& comp : components) {
+        if (comp && comp->IsActive()) {
+            comp->GameUpdate(gameDeltaTime);
+        }
+    }
+    for (auto& child : children) {
+        if (child && child->IsActive()) {
+            child->GameUpdate(gameDeltaTime);
+        }
+    }
+}
+
 bool GameObject::IsDescendantOf(const GameObject* potentialAncestor) const {
     if (potentialAncestor == nullptr) {
         return false;

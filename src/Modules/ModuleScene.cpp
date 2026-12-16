@@ -13,6 +13,8 @@
 #include "Resources/AssetMeta.h"
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <fstream>
 #include <filesystem>
 #include <functional>
 
@@ -46,22 +48,50 @@ bool ModuleScene::Init() {
 }
 
 UpdateStatus ModuleScene::PreUpdate() {
+    UpdateRealDeltaTime();
+
     if (pendingNewScene) {
         pendingNewScene = false;
+        DiscardPlayMode();
         ClearScene();
     }
     if (!pendingLoadScenePath.empty()) {
         const std::string path = std::move(pendingLoadScenePath);
         pendingLoadScenePath.clear();
+        DiscardPlayMode();
         LoadScene(path);
     }
     ProcessDeferredActions();
+    ProcessPlayRequest();
     return UPDATE_CONTINUE;
 }
 
 UpdateStatus ModuleScene::Update() {
+    // Update() se ejecuta siempre (mantenimiento del editor: frustums, caches...).
+    // La logica de juego (GameUpdate) y el reloj de juego solo avanzan en Play,
+    // o un unico frame si se pidio Step estando en pausa.
+    bool tick = false;
+    if (playState == PlayState::Playing) {
+        tick = true;
+        gameDeltaTime = realDeltaTime * timeScale;
+    } else if (playState == PlayState::Paused && stepRequested) {
+        tick = true;
+        stepRequested = false;
+        gameDeltaTime = STEP_DELTA_TIME * timeScale;
+    } else {
+        gameDeltaTime = 0.0f;
+    }
+
+    if (tick) {
+        gameTime += gameDeltaTime;
+        ++gameFrameCount;
+    }
+
     if (rootGameObject) {
         rootGameObject->Update();
+        if (tick) {
+            rootGameObject->GameUpdate(gameDeltaTime);
+        }
     }
     return UPDATE_CONTINUE;
 }
@@ -416,6 +446,10 @@ void ModuleScene::ClearScene() {
 
 bool ModuleScene::SaveScene(const std::string& filePath) {
     if (!rootGameObject) return false;
+    if (IsInPlayMode()) {
+        LOG("[Scene] Warning: cannot save the scene while in Play mode. Press Stop first.");
+        return false;
+    }
 
     std::string path = filePath.empty() ? currentScenePath : filePath;
     if (path.empty()) {
@@ -488,4 +522,209 @@ void ModuleScene::LoadStartupScene() {
         App->modelLoader->LoadModel(fallbackModel);
         RebuildOctree();
     }
+}
+
+// -------------------------------------------------------------------------
+// Simulation state (Play / Pause / Step / Stop)
+// -------------------------------------------------------------------------
+namespace {
+    // Ruta de indices desde el root hasta go (para recuperar seleccion/camara tras restaurar)
+    std::vector<size_t> GetIndexPath(const GameObject* go, const GameObject* root) {
+        std::vector<size_t> path;
+        for (const GameObject* node = go; node && node != root; node = node->GetParent()) {
+            const GameObject* parent = node->GetParent();
+            if (!parent) return {};
+            const auto& siblings = parent->GetChildren();
+            size_t index = 0;
+            while (index < siblings.size() && siblings[index].get() != node) ++index;
+            if (index == siblings.size()) return {};
+            path.push_back(index);
+        }
+        std::reverse(path.begin(), path.end());
+        return path;
+    }
+
+    GameObject* FindByIndexPath(GameObject* root, const std::vector<size_t>& path) {
+        GameObject* node = root;
+        for (size_t index : path) {
+            if (!node || index >= node->GetChildCount()) return nullptr;
+            node = node->GetChild(index);
+        }
+        return node;
+    }
+}
+
+void ModuleScene::Play() {
+    pendingPlayRequest = (playState == PlayState::Paused) ? PlayRequest::Resume : PlayRequest::Play;
+}
+
+void ModuleScene::Pause() {
+    if (playState == PlayState::Playing) pendingPlayRequest = PlayRequest::Pause;
+}
+
+void ModuleScene::TogglePause() {
+    if (playState == PlayState::Playing) pendingPlayRequest = PlayRequest::Pause;
+    else if (playState == PlayState::Paused) pendingPlayRequest = PlayRequest::Resume;
+}
+
+void ModuleScene::Step() {
+    pendingPlayRequest = PlayRequest::Step;
+}
+
+void ModuleScene::Stop() {
+    if (IsInPlayMode()) pendingPlayRequest = PlayRequest::Stop;
+}
+
+void ModuleScene::UpdateRealDeltaTime() {
+    using namespace std::chrono;
+    const uint64_t now = static_cast<uint64_t>(
+        duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
+    if (lastFrameTicks == 0) {
+        realDeltaTime = 0.0f;
+    } else {
+        realDeltaTime = static_cast<float>(now - lastFrameTicks) / 1'000'000.0f;
+        // Evitar saltos enormes tras un breakpoint o una carga larga
+        if (realDeltaTime > 0.25f) realDeltaTime = 0.25f;
+    }
+    lastFrameTicks = now;
+}
+
+void ModuleScene::ProcessPlayRequest() {
+    const PlayRequest request = pendingPlayRequest;
+    pendingPlayRequest = PlayRequest::None;
+
+    switch (request) {
+        case PlayRequest::Play:
+            if (playState == PlayState::Stopped) EnterPlayMode();
+            break;
+        case PlayRequest::Resume:
+            if (playState == PlayState::Paused) {
+                playState = PlayState::Playing;
+                LOG("[Play] Resumed");
+            }
+            break;
+        case PlayRequest::Pause:
+            if (playState == PlayState::Playing) {
+                playState = PlayState::Paused;
+                LOG("[Play] Paused at t={:.3f}s (frame {})", gameTime, gameFrameCount);
+            }
+            break;
+        case PlayRequest::Step:
+            // Desde edicion: entrar en Play ya en pausa y avanzar un frame
+            if (playState == PlayState::Stopped) {
+                EnterPlayMode();
+                if (playState != PlayState::Playing) break;
+            }
+            playState = PlayState::Paused;
+            stepRequested = true;
+            break;
+        case PlayRequest::Stop:
+            if (IsInPlayMode()) ExitPlayMode();
+            break;
+        case PlayRequest::None:
+            break;
+    }
+}
+
+void ModuleScene::EnterPlayMode() {
+    if (!rootGameObject) return;
+
+    // 1. Guardar el estado exacto de la escena en memoria
+    playSnapshot = SceneSerializer::SaveToString(rootGameObject.get());
+    if (playSnapshot.empty()) {
+        LOG("[Play] Error: could not snapshot the scene, Play cancelled.");
+        return;
+    }
+
+    // 2. Copia en disco temporal (recuperable si el motor se cierra en Play)
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(PLAY_BACKUP_PATH).parent_path(), ec);
+    std::ofstream backup(PLAY_BACKUP_PATH, std::ios::trunc);
+    if (backup) {
+        backup << playSnapshot;
+    } else {
+        LOG("[Play] Warning: could not write temporary backup '{}'", PLAY_BACKUP_PATH);
+    }
+
+    gameTime = 0.0f;
+    gameDeltaTime = 0.0f;
+    gameFrameCount = 0;
+    stepRequested = false;
+    playState = PlayState::Playing;
+    LOG("[Play] Entered Play mode (scene state saved)");
+}
+
+void ModuleScene::ExitPlayMode() {
+    const bool restored = RestorePlaySnapshot();
+
+    playState = PlayState::Stopped;
+    stepRequested = false;
+    gameDeltaTime = 0.0f;
+    playSnapshot.clear();
+
+    if (restored) {
+        std::error_code ec;
+        std::filesystem::remove(PLAY_BACKUP_PATH, ec);
+        LOG("[Play] Stopped after {:.3f}s ({} frames). Scene restored.", gameTime, gameFrameCount);
+    } else {
+        LOG("[Play] Error: Stopped but the scene could not be restored. Backup kept at '{}'", PLAY_BACKUP_PATH);
+    }
+}
+
+bool ModuleScene::RestorePlaySnapshot() {
+    if (!rootGameObject) return false;
+
+    std::string snapshot = playSnapshot;
+    if (snapshot.empty()) {
+        // Respaldo en disco si el de memoria no existe
+        std::ifstream in(PLAY_BACKUP_PATH);
+        if (in) snapshot.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    if (snapshot.empty()) return false;
+
+    // Recordar seleccion y camara activa para recuperarlas tras restaurar
+    const std::vector<size_t> selectedPath = selectedGameObject
+        ? GetIndexPath(selectedGameObject, rootGameObject.get()) : std::vector<size_t>{};
+    std::vector<size_t> cameraPath;
+    bool hadActiveCamera = false;
+    if (App && App->render && App->render->GetActiveCamera() && App->render->GetActiveCamera()->GetOwner()) {
+        cameraPath = GetIndexPath(App->render->GetActiveCamera()->GetOwner(), rootGameObject.get());
+        hadActiveCamera = !cameraPath.empty();
+    }
+
+    // Mantener vivos los objetos actuales hasta reconstruir la escena: asi los recursos
+    // compartidos no llegan a 0 referencias y no se descargan/recargan de disco.
+    std::vector<std::unique_ptr<GameObject>> previousObjects;
+    while (rootGameObject->GetChildCount() > 0) {
+        previousObjects.push_back(rootGameObject->RemoveChild(rootGameObject->GetChild(rootGameObject->GetChildCount() - 1)));
+    }
+
+    ResetSceneReferences();
+    const bool ok = SceneSerializer::LoadFromString(rootGameObject.get(), snapshot);
+    previousObjects.clear();
+    RebuildOctree();
+
+    if (!ok) return false;
+
+    if (!selectedPath.empty()) {
+        selectedGameObject = FindByIndexPath(rootGameObject.get(), selectedPath);
+    }
+    if (hadActiveCamera && App && App->render) {
+        if (GameObject* camGO = FindByIndexPath(rootGameObject.get(), cameraPath)) {
+            if (auto* cam = camGO->GetComponent<CameraComponent>()) {
+                App->render->SetActiveCamera(cam);
+            }
+        }
+    }
+    return true;
+}
+
+void ModuleScene::DiscardPlayMode() {
+    // Cargar otra escena durante Play: se abandona el modo Play sin restaurar
+    if (!IsInPlayMode()) return;
+    playState = PlayState::Stopped;
+    pendingPlayRequest = PlayRequest::None;
+    stepRequested = false;
+    playSnapshot.clear();
+    LOG("[Play] Play mode discarded because another scene was loaded.");
 }

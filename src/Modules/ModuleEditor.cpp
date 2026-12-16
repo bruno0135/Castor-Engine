@@ -256,9 +256,24 @@ UpdateStatus ModuleEditor::Update() {
     if (showAbout)         RenderAboutModal();
     RenderSaveSceneAsPopup();
 
-    // Ctrl+S: guardar escena actual (Ctrl+Shift+S: guardar como)
     ImGuiIO& io = ImGui::GetIO();
-    if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
+    const bool inPlayMode = App->scene && App->scene->IsInPlayMode();
+
+    // Ctrl+P: Play/Stop, Ctrl+Shift+P: Pausa, Ctrl+Alt+P: Step
+    if (App->scene && io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_P, false)) {
+        if (io.KeyAlt) {
+            App->scene->Step();
+        } else if (io.KeyShift) {
+            App->scene->TogglePause();
+        } else if (inPlayMode) {
+            App->scene->Stop();
+        } else {
+            App->scene->Play();
+        }
+    }
+
+    // Ctrl+S: guardar escena actual (Ctrl+Shift+S: guardar como). Desactivado en Play.
+    if (!inPlayMode && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
         if (io.KeyShift || !App->scene || App->scene->GetCurrentScenePath().empty()) {
             openSaveSceneAsPopup = true;
         } else {
@@ -333,7 +348,19 @@ void ModuleEditor::RenderDockspace() {
         needLayoutReset = false;
     }
 
-    if (ImGui::BeginMenuBar()) {
+    // Barra de menu tintada mientras se esta en modo Play (como recordatorio de que los cambios se perderan)
+    const bool inPlayMode = App->scene && App->scene->IsInPlayMode();
+    if (inPlayMode) {
+        ImGui::PushStyleColor(ImGuiCol_MenuBarBg, App->scene->IsPaused()
+            ? ImVec4(0.32f, 0.27f, 0.10f, 1.0f)
+            : ImVec4(0.12f, 0.30f, 0.18f, 1.0f));
+    }
+    const bool menuBarOpen = ImGui::BeginMenuBar();
+    if (inPlayMode) {
+        ImGui::PopStyleColor();
+    }
+
+    if (menuBarOpen) {
         if (ImGui::BeginMenu("File")) {
             if (App->scene) {
                 const std::string& scenePath = App->scene->GetCurrentScenePath();
@@ -343,6 +370,8 @@ void ModuleEditor::RenderDockspace() {
                 if (ImGui::MenuItem("New Scene")) {
                     App->scene->RequestNewScene();
                 }
+                // No se guarda en Play: se guardaria el estado de la simulacion, no la escena editada
+                ImGui::BeginDisabled(inPlayMode);
                 if (ImGui::MenuItem("Save Scene", "Ctrl+S")) {
                     if (scenePath.empty()) {
                         openSaveSceneAsPopup = true;
@@ -352,6 +381,10 @@ void ModuleEditor::RenderDockspace() {
                 }
                 if (ImGui::MenuItem("Save Scene As...", "Ctrl+Shift+S")) {
                     openSaveSceneAsPopup = true;
+                }
+                ImGui::EndDisabled();
+                if (inPlayMode && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                    ImGui::SetTooltip("Pulsa Stop para poder guardar la escena");
                 }
                 if (ImGui::BeginMenu("Load Scene")) {
                     const auto sceneFiles = ModuleScene::ListSceneFiles();
@@ -536,6 +569,8 @@ void ModuleEditor::RenderDockspace() {
             }
             ImGui::EndMenu();
         }
+
+        RenderPlayToolbar();
 
         ImGui::EndMenuBar();
     }
@@ -3042,6 +3077,76 @@ void ModuleEditor::RenderResourcesPanel() {
     }
 
     ImGui::End();
+}
+
+void ModuleEditor::RenderPlayToolbar() {
+    ModuleScene* scene = App ? App->scene : nullptr;
+    if (!scene) return;
+
+    const PlayState state = scene->GetPlayState();
+    const bool inPlay = state != PlayState::Stopped;
+    const ImGuiStyle& style = ImGui::GetStyle();
+
+    // Centrar los 4 botones en la barra de menu
+    const float buttonWidth = 56.0f;
+    const float toolbarWidth = buttonWidth * 4.0f + style.ItemSpacing.x * 3.0f;
+    const float centeredX = (ImGui::GetWindowWidth() - toolbarWidth) * 0.5f;
+    if (centeredX > ImGui::GetCursorPosX()) {
+        ImGui::SetCursorPosX(centeredX);
+    }
+
+    auto ToolbarButton = [&](const char* label, bool highlighted, const ImVec4& color, bool enabled, const char* tooltip) {
+        if (highlighted) {
+            ImGui::PushStyleColor(ImGuiCol_Button, color);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(color.x * 1.2f, color.y * 1.2f, color.z * 1.2f, 1.0f));
+        }
+        ImGui::BeginDisabled(!enabled);
+        const bool pressed = ImGui::Button(label, ImVec2(buttonWidth, 0.0f));
+        ImGui::EndDisabled();
+        if (highlighted) {
+            ImGui::PopStyleColor(2);
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("%s", tooltip);
+        }
+        return pressed;
+    };
+
+    const ImVec4 green(0.18f, 0.55f, 0.28f, 1.0f);
+    const ImVec4 amber(0.70f, 0.52f, 0.12f, 1.0f);
+    const ImVec4 red(0.65f, 0.20f, 0.20f, 1.0f);
+
+    if (ToolbarButton("Play", state == PlayState::Playing, green, state != PlayState::Playing,
+                      state == PlayState::Paused ? "Reanudar (Ctrl+P)" : "Guardar la escena y empezar a simular (Ctrl+P)")) {
+        scene->Play();
+    }
+    ImGui::SameLine();
+    if (ToolbarButton("Pause", state == PlayState::Paused, amber, inPlay, "Pausar / reanudar (Ctrl+Shift+P)")) {
+        scene->TogglePause();
+    }
+    ImGui::SameLine();
+    if (ToolbarButton("Step", false, amber, true, "Avanzar un frame y pausar (Ctrl+Alt+P)")) {
+        scene->Step();
+    }
+    ImGui::SameLine();
+    if (ToolbarButton("Stop", inPlay, red, inPlay, "Parar y restaurar la escena original (Ctrl+P)")) {
+        scene->Stop();
+    }
+
+    // Estado y reloj de juego
+    ImGui::SameLine(0.0f, style.ItemSpacing.x * 3.0f);
+    if (state == PlayState::Playing) {
+        ImGui::TextColored(ImVec4(0.45f, 0.95f, 0.55f, 1.0f), "PLAY");
+    } else if (state == PlayState::Paused) {
+        ImGui::TextColored(ImVec4(1.0f, 0.80f, 0.30f, 1.0f), "PAUSA");
+    } else {
+        ImGui::TextDisabled("EDICION");
+    }
+    if (inPlay) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("t=%.2fs  frame %llu", scene->GetGameTime(),
+                            static_cast<unsigned long long>(scene->GetGameFrameCount()));
+    }
 }
 
 void ModuleEditor::RenderSaveSceneAsPopup() {
