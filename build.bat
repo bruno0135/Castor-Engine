@@ -71,6 +71,19 @@ echo [1/2] Configurando el proyecto...
 echo.
 
 call "!CMAKE!" -B "%~dp0build" -S "%~dp0." -A x64
+if not errorlevel 1 goto :configured
+
+:: Si falla, lo mas habitual es una cache de CMake obsoleta (por ejemplo,
+:: tras actualizar Visual Studio la ruta de cl.exe cambia de version de MSVC
+:: y la guardada en CMakeCache.txt ya no existe). Se borra la cache y se
+:: reintenta una vez. Las dependencias de vcpkg (build\vcpkg_installed) se conservan.
+echo.
+echo [AVISO] Fallo al configurar. Borrando la cache de CMake y reintentando...
+echo.
+if exist "%~dp0build\CMakeCache.txt" del /f /q "%~dp0build\CMakeCache.txt"
+if exist "%~dp0build\CMakeFiles" rmdir /s /q "%~dp0build\CMakeFiles"
+
+call "!CMAKE!" -B "%~dp0build" -S "%~dp0." -A x64
 if errorlevel 1 (
     echo.
     echo [ERROR] Fallo al configurar el proyecto.
@@ -78,6 +91,8 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+
+:configured
 
 :: ============================================================
 :: 3. COMPILAR (cmake build)
