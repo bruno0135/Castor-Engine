@@ -7,131 +7,141 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENCE.md)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-lightgrey.svg)]()
 
-**Castor Engine** es un motor de videojuegos 3D desarrollado en **C++20** con una arquitectura modular por componentes (ECS-lite y Scene Graph), pipeline de renderizado moderno en **OpenGL 4.6 Core**, gestión de ventanas y eventos con **SDL3**, importación de modelos mediante **Assimp**, procesamiento de texturas con **DevIL**, matemáticas con **GLM** y una interfaz de usuario profesional basada en **Dear ImGui (Docking)**.
+**Castor Engine** es un motor de videojuegos 3D desarrollado en **C++20** con una arquitectura modular por componentes (ECS-lite y Scene Graph), renderizado en **OpenGL 4.6 Core**, ventanas y eventos con **SDL3**, importación de modelos con **Assimp**, texturas con **DevIL**, matemáticas con **GLM** y un editor basado en **Dear ImGui (Docking)**.
+
+En esta segunda entrega (**A2 - Editor del motor**) el motor ya no depende de los FBX para ejecutar: todos los recursos se compilan a un **formato binario propio** en `/Library`, se gestionan con **UUID y conteo de referencias**, y el renderizado usa **AABB, Frustum Culling y un Octree** como estructura de aceleración.
+
+**Repositorio del proyecto**: [https://github.com/bruno0135/Castor-Engine](https://github.com/bruno0135/Castor-Engine)
 
 ---
 
 ## 👥 Miembros del Equipo
 
-* **Bruno Gómez**: [https://github.com/bruno0135](https://github.com/bruno0135)
-* **Víctor Pérez**: [https://github.com/victorpeor](https://github.com/victorpeor)
-* **Mario Torrents**: [https://github.com/MarioTorrentsRodriguez](https://github.com/MarioTorrentsRodriguez)
-
-**Repositorio del Proyecto**: [https://github.com/bruno0135/Castor-Engine](https://github.com/bruno0135/Castor-Engine)
+* **Bruno Gómez**: [bruno0135](https://github.com/bruno0135)
+* **Víctor Pérez**: [victorpeor](https://github.com/victorpeor)
+* **Mario Torrents**: [MarioTorrentsRodriguez](https://github.com/MarioTorrentsRodriguez)
 
 ---
 
-## 🚀 Características Principales
+## 🚀 Cómo usar el motor
 
-### 1. Arquitectura Modular y Scene Graph (ECS-lite)
-* **Módulo de Escena (`ModuleScene`)**: Módulo dedicado a la gestión integral del Scene Graph, ciclo de vida de los GameObjects, búsqueda, selección y operaciones diferidas de re-emparentado y destrucción.
-* **Bucle Principal Modular**: Implementación de la clase `Application` que orquesta la ejecución jerárquica de subsistemas (`ModuleWindow`, `ModuleInput`, `ModuleCamera`, `ModuleScene`, `ModuleEditor`, `ModuleModelLoader`, `ModuleRender`) con ciclo de vida estricto (`Init()`, `PreUpdate()`, `Update()`, `PostUpdate()`, `CleanUp()`).
-* **Jerarquía de Escena (Scene Graph)**: Estructura en árbol de `GameObject` con relaciones padre-hijo, permitiendo transformaciones compuestas y propagación de matrices globales en cascada. Al cambiar de padre o desvincular un objeto, **se recalcula automáticamente la matriz local para preservar la posición, rotación y escala globales en el espacio 3D**.
-* **Sistema de Componentes**:
-  * **`ComponentTransform`**: Posición, rotación (Euler) y escala locales/globales con cálculo matricial optimizado mediante **GLM**.
-  * **`ComponentMesh`**: Administración de buffers de GPU (VAO, VBO, EBO), conteo de geometrías (vértices, caras, índices), visualizador de normales y opción de eliminación directa desde el Inspector.
-  * **`ComponentTexture`**: Gestión de texturas difusas asignadas, dimensiones, canales, ID de GPU, alternancia con textura damero, carga manual de archivos y opción de eliminación directa desde el Inspector.
+1. Descomprime la release y ejecuta `CastorEngine/CastorEngine.exe`.
+2. En el primer arranque el motor escanea `/Assets`, genera los `.meta` que falten y compila todos los recursos a `/Library` (`.cmodel`, `.cmesh`, `.ctex`). Si se borra `/Library`, se regenera entera en el siguiente arranque.
+3. Se carga automáticamente la escena **StreetEnvironment** (`Assets/Scenes/StreetEnvironment.scene`). Si la escena no existe, se importa `Assets/StreetEnvironment/StreetEnvironment.fbx`, se marca como *Static* (entra en el Octree) y se guarda la escena.
 
-### 2. Pipeline de Renderizado Moderno (OpenGL 4.6 Core)
-* **Contexto OpenGL 4.6 Core**: Inicialización a través de SDL3 con doble búfer, depth buffer de 24 bits y stencil buffer de 8 bits.
-* **Gestión de Depth Test**: Activación automática del `GL_DEPTH_TEST` en el render pass 3D según los requerimientos de la pasada de dibujado.
-* **Off-Screen Rendering (Framebuffer Object - FBO)**: Renderizado completo de la escena 3D a una textura acoplada dinámicamente en el viewport de ImGui, adaptando el aspect ratio y la resolución en tiempo real sin distorsión.
-* **Shaders GLSL Modernos**: Compilación en tiempo de ejecución, linkado y comprobación de errores para shaders `#version 460 core` con transferencia de matrices uniform (`model_matrix`, `view`, `projection`).
-* **Primitivas Paramétricas 3D**:
-  * Cubo indexado (8 vértices únicos, 36 índices).
-  * Cubo por arrays (36 vértices independientes).
-  * Esfera UV (anillos y sectores configurables).
-  * Cilindro con tapas circulares y laterales continuos.
-  * Pirámide de base cuadrangular.
+### 🕹️ Controles de cámara (estilo Unity, sobre el *Scene Viewport*)
 
-### 3. Carga e Importación de Activos (Assimp & DevIL)
-* **Carga Universal de Modelos 3D**: Procesamiento de archivos `.fbx`, `.obj`, `.dae`, `.blend`, `.3ds`, `.ply`, `.stl`, `.gltf`, `.glb` mediante **Assimp**, reconstruyendo la jerarquía de nodos en GameObjects independientes y resolviendo las rutas de texturas directamente a partir de la información del material sin fallbacks arbitrarios.
-* **Carga de Texturas**: Decodificación multiformato (`.png`, `.dds`, `.jpg`, `.jpeg`, `.tga`, `.bmp`) mediante **DevIL** con asignación automática de parámetros de filtrado y envoltura (`GL_REPEAT`, `GL_LINEAR_MIPMAP_LINEAR`).
-* **Soporte Drag & Drop**:
-  * Arrastre de archivos 3D (`.fbx`, `.obj`, etc.) para instanciarlos en la escena.
-  * Arrastre de texturas (`.png`, `.jpg`, etc.) asignándolas directamente al **GameObject seleccionado** en el Inspector y a sus mallas descendientes.
+| Acción | Control |
+| :--- | :--- |
+| **Vuelo libre (FPS)** | Clic derecho (mantener) + mover ratón |
+| **Moverse volando** | Clic derecho + `W` `A` `S` `D` |
+| **Subir / bajar** | Clic derecho + `E` / `Q` |
+| **Correr** | `Shift` (mantener) + `W` `A` `S` `D` |
+| **Orbitar** | `Alt` + clic izquierdo (mantener) + arrastrar |
+| **Desplazar (pan)** | Botón central (mantener) + arrastrar |
+| **Zoom** | Rueda del ratón |
+| **Enfocar el seleccionado** | `F` (con animación suave) |
+| **Resetear la cámara** | Menú `Camera` → `Reset Camera` |
 
-### 4. Editor Integrado con Dear ImGui (Docking)
-* **Entorno Multiventana Dockable**: Espacio de trabajo personalizable y desacoplable.
-* **Scene Viewport**: Visualización de la escena interactiva con detección de foco/hover.
-* **Hierarchy Panel**: Árbol de la escena con filtrado de búsqueda en tiempo real, selección de nodos, adición y eliminación de entidades. Soporte para re-emparentado por Drag & Drop diferido seguro (sin errores de iteración en ImGui) y opción de desvincular a la raíz de la escena.
-* **Inspector Panel**: Inspección y edición de componentes `Transform`, `Mesh` y `Texture` con posibilidad de **añadir y borrar componentes**, así como cargar o cambiar texturas interactivamente.
-* **Configuration Panel**: Modificación de parámetros de render (Cull Face, Wireframe, VSync), ajustes de ventana, monitor de entrada y perfilado de rendimiento. Encapsulación limpia con getters/setters para información del controlador gráfico.
-* **Console Panel**: Salida en tiempo real de los logs del motor con filtrado y auto-scroll.
-* **Ventana About**: Información del proyecto, enlaces a miembros, licencias y versiones de dependencias.
+### 🖱️ Selección y edición
 
----
+| Acción | Control |
+| :--- | :--- |
+| **Seleccionar un GameObject en el mundo** | Clic izquierdo en el *Scene Viewport* (raycast acelerado con Octree + test rayo-triángulo). El seleccionado se resalta con su AABB en amarillo |
+| **Seleccionar en la jerarquía** | Clic en el panel *Hierarchy* |
+| **Cambiar de padre (reparent)** | Arrastrar un GameObject sobre otro en la jerarquía (se conserva la transformación en el mundo) |
+| **Desvincular** | Arrastrar al fondo de la jerarquía o menú contextual |
+| **Crear vacío / crear hijo / borrar** | Botones `+ Create Empty` y `Delete Selected`, o clic derecho sobre un nodo |
+| **Editar nombre, activo, Static y Transform** | Panel *Inspector* (posición, rotación y escala locales; la transformación global se muestra en solo lectura) |
+| **Cambiar malla o textura** | Arrastrar una malla o textura desde la ventana *Assets* a las ranuras del componente en el *Inspector* |
+| **Cámara como componente** | Añadir el componente `Camera` a un GameObject y editar FOV, near/far, aspect ratio y proyección en el *Inspector* |
 
-## 🎮 Guía de Controles
+### ▶️ Simulación (barra superior)
 
-### 🕹️ Controles de Cámara (Estilo Unity)
-
-La navegación en el espacio 3D se realiza interactuando sobre la ventana **Scene Viewport**:
-
-| Acción | Control | Descripción |
+| Acción | Botón | Atajo |
 | :--- | :--- | :--- |
-| **Vuelo Libre (Free Look / FPS)** | **Clic Derecho (mantener) + Mover Ratón** | Rota la orientación de la cámara en primera persona (Yaw / Pitch). |
-| **Movimiento en Vuelo 3D** | **Clic Derecho + WASD** | Desplaza la cámara en el espacio 3D (W: adelante, S: atrás, A: izquierda, D: derecha). |
-| **Elevación Vertical** | **Clic Derecho + E / Q** | Eleva (`E`) o desciende (`Q`) la cámara sobre el eje global vertical. |
-| **Aceleración (Sprint)** | **SHIFT (mantener) + WASD** | Duplica la velocidad de traslación de la cámara durante el vuelo libre. |
-| **Orbitar Cámara** | **Alt + Clic Izquierdo (mantener) + Arrastrar** | Orbita la cámara alrededor del punto objetivo o del `GameObject` seleccionado. |
-| **Desplazamiento / Paneo (Pan)** | **Botón Central del Ratón (mantener) + Arrastrar** | Mueve lateral y verticalmente la cámara y su foco en el plano de la vista. |
-| **Zoom** | **Rueda del Ratón** | Acerca o aleja la cámara del punto focal. |
-| **Enfoque Suave (Focus)** | **Tecla `F`** | Enfoca el `GameObject` seleccionado (o el modelo completo) con animación suave (*SmoothStep*). |
-| **Resetear Cámara** | **Menú `Camera` $\rightarrow$ `Reset Camera`** | Restablece la posición y orientación por defecto de la cámara. |
+| **Play** (guarda el estado de la escena) | `Play` | `Ctrl+P` |
+| **Pausa / reanudar** | `Pause` | `Ctrl+Shift+P` |
+| **Avanzar un frame** | `Step` | `Ctrl+Alt+P` |
+| **Stop** (restaura exactamente la escena original) | `Stop` | `Ctrl+P` |
+
+Mientras se está en Play la barra de menú se tiñe de color, no se puede guardar la escena y los objetos *Static* no se pueden mover.
+
+### 💾 Escenas
+
+* `File` → `Save Scene` (`Ctrl+S`), `Save Scene As...` (`Ctrl+Shift+S`), `Load Scene` y `New Scene`.
+* Las escenas se guardan en JSON (`Assets/Scenes/*.scene`) con toda la jerarquía, los componentes y las referencias (UID) a los recursos.
+
+### 📁 Ventana *Assets* y recursos
+
+* Navegación por carpetas (árbol a la izquierda y vista de iconos o lista), filtros rápidos (*All Models*, *All Textures*, *All Scenes*...) y búsqueda.
+* **Importar**: arrastra ficheros (`.fbx`, `.obj`, `.png`, `.tga`, `.dds`...) desde el explorador de Windows a la ventana del motor; se copian a la carpeta abierta en *Assets* y se compilan a `/Library`.
+* **Borrar**: botón `Eliminar Asset` o clic derecho → `Eliminar Archivo`. Se borra el asset, su `.meta` y todos sus binarios de `/Library`.
+* **Opciones de importado**: botón `Opciones de Importado` o clic derecho → `Opciones de Importado...`. Se guardan en el `.meta` y se usan al regenerar `/Library`:
+  * **Texturas**: filtrado (lineal / nearest), mipmaps, wrapping (repeat / clamp) y flip X / flip Y.
+  * **Modelos**: escala global, conversión de ejes (Z-Up ↔ Y-Up), ignorar cámaras, ignorar luces, importar texturas, flip UVs y normales.
+* **Ventana *Resources***: lista los recursos cargados con su UID y el número de referencias vivas. Una malla o textura usada por varios GameObjects solo está una vez en memoria.
 
 ---
 
-### 🖥️ Interacción con el Editor y Menús
+## ✨ Funcionalidad adicional (fuera de los requisitos)
 
-* **Arrastrar y Soltar (Drag & Drop)**:
-  * Arrastra cualquier archivo 3D compatible (`.fbx`, `.obj`, etc.) sobre la ventana para cargarlo en la escena.
-  * Selecciona un objeto en la jerarquía y arrastra un archivo de textura (`.png`, `.dds`, etc.) sobre la ventana para asignárselo instantáneamente.
-* **Panel Hierarchy**:
-  * Haz clic en cualquier objeto para seleccionarlo e inspeccionar sus propiedades.
-  * Arrastra un objeto sobre otro para re-emparentarlo (se preserva la transformación global).
-  * Arrastra un objeto al fondo de la jerarquía o usa el menú contextual `Detach to Scene Root` para desvincularlo.
-* **Panel Inspector**:
-  * Modifica `Position`, `Rotation` y `Scale`.
-  * **Borrar Componentes**: Puedes pulsar los botones dedicados para borrar `ComponentMesh` o `ComponentTexture`.
-  * **Cargar Textura**: Introduce una ruta local o haz drag & drop para asignar una textura al objeto.
+* **GameObjects Static**: solo los objetos *Static* entran en el Octree. Los dinámicos se comprueban uno a uno, así mover un objeto no obliga a reconstruir el árbol. Los objetos Static quedan bloqueados durante Play.
+* **Step frame** y **copia de seguridad en disco** del estado de Play (`Library/Temp`), recuperable si el motor se cierra en mitad de la simulación.
+* **Importación de cámaras**: si se desactiva *Ignorar Cámaras*, las cámaras del FBX se crean como GameObjects con componente `Camera` (FOV, near/far y orientación hacia su objetivo, como las cámaras con *target* de 3ds Max).
+* **Formato `.cmodel` v2**: guarda la jerarquía de nodos con sus transformaciones, una textura por malla (multi-material) y el tipo de nodo. Los `.cmodel` antiguos (v1) se detectan y se recompilan solos.
+* **Visualización de depuración configurable** (menú `Debug`): rayo de picking con punto de impacto, aristas del frustum, AABB/OBB, nodos del Octree coloreados por profundidad, frustum congelable para ver el culling desde fuera, y estadísticas (mallas dibujadas/descartadas, tests realizados, tiempo de culling y de picking).
+* **Previsualización de cámaras de escena** y cambio rápido de cámara activa desde el viewport.
+* **Exportación a DDS** de cualquier textura desde el Inspector.
+* **Tests automáticos** de los sistemas principales, ejecutables desde la línea de comandos: `CastorEngine.exe --test-formats`, `--test-resources`, `--test-meta` y `--test-octree`.
 
 ---
 
-## 🛠️ Compilación y Ejecución
+## 📝 Comentarios para el profesor
 
-### Requisitos del Sistema
-* **Compilador**: Microsoft Visual C++ (MSVC), GCC o Clang con soporte completo para C++20.
-* **CMake**: Versión 3.22 o superior.
-* **Gestor de paquetes**: [vcpkg](https://github.com/microsoft/vcpkg) (se utiliza en modo manifiesto con `vcpkg.json`).
+* **Sin FBX en runtime**: Assimp y DevIL solo se usan al **importar** a `/Library`. Al cargar un modelo, ya sea arrastrándolo o al iniciar, siempre se lee el `.cmodel` compilado (`ModuleModelLoader::LoadModel` → `ModelImporter::Load`).
+* **Formatos propios** (`src/Resources/`): `.cmesh` (vértices, normales, UVs e índices), `.ctex` (RGBA8 + opciones de muestreo) y `.cmodel` (manifiesto con mallas, texturas y jerarquía). Todos llevan cabecera con *magic* y versión.
+* **`.meta` y `/Library`** (`ModuleResources`): cada asset tiene un UUID persistente en su `.meta`, y las sub-mallas de un modelo también. Al arrancar se comparan las marcas de tiempo y solo se recompila lo que ha cambiado.
+* **Octree** (`src/Scene/Octree.*`): se subdivide por número máximo de objetos y profundidad máxima. Se usa para el frustum culling (`ModuleRender`) y para el picking (`ModuleScene::CastRay`, con test rayo-AABB y después rayo-triángulo Möller-Trumbore).
+* **StreetEnvironment**: el FBX original está en `Assets/StreetEnvironment/` junto con sus texturas. Las rutas de textura del FBX apuntan al equipo del autor, así que el importador busca cada textura por nombre junto al modelo.
 
-```
+---
 
-### Método 2: Script Automatizado para Windows (`build.bat`)
-Para mayor comodidad en entornos Windows, se proporciona un script batch:
+## 🛠️ Compilación
+
+### Requisitos
+* **Visual Studio 2022** (o superior) con *Desarrollo para escritorio con C++* (MSVC con C++20).
+* **CMake** 3.20 o superior.
+* **[vcpkg](https://github.com/microsoft/vcpkg)** en modo manifiesto (`vcpkg.json`). Las dependencias se descargan y compilan automáticamente.
+
+### Script para Windows (`build.bat`)
 ```bat
 .\build.bat
 ```
-El ejecutable resultante se ubicará en `build\Release\CastorEngine.exe`.
+El ejecutable queda en `build\Release\CastorEngine.exe`. El motor usa la carpeta `Assets/` del directorio de trabajo (al depurar desde Visual Studio, la raíz del repositorio) o, si no existe, la que está junto al ejecutable.
+
+### Build de la release (GitHub Actions)
+El workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) compila en Release en Windows y genera el zip con la estructura de la entrega (`CastorEngine/` con el `.exe`, las DLLs y `Assets/`, más `README.md`, `LICENCE.md` y `Licences/`). Se lanza a mano desde la pestaña *Actions* o al subir un tag `v*`.
 
 ---
 
-## 📚 Bibliotecas de Terceros y Licencias
+## 📚 Bibliotecas de terceros y licencias
 
-Todas las bibliotecas externas utilizadas se distribuyen bajo licencias permisivas de código abierto (detalladas en el directorio [`Licences/`](Licences/)):
+Todas las bibliotecas externas se distribuyen bajo licencias de código abierto (detalladas en la carpeta [`Licences/`](Licences/)):
 
 | Biblioteca | Versión | Propósito | Licencia | Enlace |
 | :--- | :--- | :--- | :--- | :--- |
-| **SDL3** | 3.2.x | Gestión de ventanas, eventos, contexto OpenGL y entrada | zlib License | [libsdl.org](https://wiki.libsdl.org/SDL3) |
-| **OpenGL / GLAD** | 4.6 Core | API gráfica moderna y gestor de funciones OpenGL | MIT / Public Domain | [glad.dav1d.de](https://glad.dav1d.de/) |
-| **Dear ImGui** | 1.91+ (Docking) | Interfaz gráfica y sistema de ventanas desacoplables | MIT License | [github.com/ocornut/imgui](https://github.com/ocornut/imgui) |
-| **Assimp** | 5.4.x | Importación y procesado de jerarquías y modelos 3D | BSD 3-Clause | [assimp.org](https://www.assimp.org/) |
-| **DevIL** | 1.8.x | Carga y descompresión de formatos de imagen | LGPL v2.1 | [openil.sourceforge.net](https://openil.sourceforge.net/) |
-| **GLM** | 0.9.9.x | Álgebra lineal, transformaciones y operaciones matemáticas | Happy Bunny / MIT | [github.com/g-truc/glm](https://github.com/g-truc/glm) |
+| **SDL3** | 3.2.x | Ventana, eventos, contexto OpenGL y entrada | zlib License | [libsdl.org](https://wiki.libsdl.org/SDL3) |
+| **OpenGL / GLAD** | 4.6 Core | API gráfica y cargador de funciones OpenGL | MIT / Public Domain | [glad.dav1d.de](https://glad.dav1d.de/) |
+| **Dear ImGui** | 1.91+ (Docking) | Interfaz del editor y ventanas acoplables | MIT License | [github.com/ocornut/imgui](https://github.com/ocornut/imgui) |
+| **Assimp** | 5.4.x | Importación de modelos y jerarquías 3D | BSD 3-Clause | [assimp.org](https://www.assimp.org/) |
+| **DevIL** | 1.8.x | Carga y conversión de imágenes | LGPL v2.1 | [openil.sourceforge.net](https://openil.sourceforge.net/) |
+| **GLM** | 0.9.9.x | Álgebra lineal y transformaciones | Happy Bunny / MIT | [github.com/g-truc/glm](https://github.com/g-truc/glm) |
+| **nlohmann/json** | 3.x | Serialización de escenas en JSON | MIT License | [github.com/nlohmann/json](https://github.com/nlohmann/json) |
 
 ---
 
-## 📄 Licencia del Proyecto
+## 📄 Licencia del proyecto
 
 Este proyecto está bajo la Licencia **MIT**. Consulta el archivo [`LICENCE.md`](LICENCE.md) para más detalles.
 

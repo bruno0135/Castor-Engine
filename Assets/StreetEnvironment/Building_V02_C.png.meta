@@ -1,0 +1,11 @@
+version=1
+uuid=6DD5A7F55E4D3C4A
+type=Texture
+assetPath=Assets/StreetEnvironment/Building_V02_C.png
+libraryFile=Library/Textures/6DD5A7F55E4D3C4A.ctex
+sourceTimestamp=-4640133654291728436
+tex.generateMipmaps=true
+tex.flipVertical=false
+tex.flipHorizontal=false
+tex.linearFilter=true
+tex.repeatWrap=true

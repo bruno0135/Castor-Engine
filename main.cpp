@@ -607,6 +607,16 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    // Si el motor se lanza desde otra carpeta (acceso directo, terminal...), usar /Assets junto al ejecutable
+    std::error_code cwdError;
+    if (!std::filesystem::exists("Assets", cwdError)) {
+        if (const char* basePath = SDL_GetBasePath()) {
+            if (std::filesystem::exists(std::filesystem::path(basePath) / "Assets", cwdError)) {
+                std::filesystem::current_path(basePath, cwdError);
+            }
+        }
+    }
+
     Application app;
 
     if (!app.Init()) {

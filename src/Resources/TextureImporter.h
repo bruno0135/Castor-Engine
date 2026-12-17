@@ -11,6 +11,7 @@ namespace Castor {
     struct TextureImportOptions {
         bool generateMipmaps = true;
         bool flipVertical    = false;
+        bool flipHorizontal  = false;
         bool linearFilter    = true;
         bool repeatWrap      = true;
     };

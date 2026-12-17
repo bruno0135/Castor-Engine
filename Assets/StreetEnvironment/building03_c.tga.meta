@@ -1,0 +1,11 @@
+version=1
+uuid=F101EB14FB77D3D0
+type=Texture
+assetPath=Assets/StreetEnvironment/building03_c.tga
+libraryFile=Library/Textures/F101EB14FB77D3D0.ctex
+sourceTimestamp=-4640133654287764927
+tex.generateMipmaps=true
+tex.flipVertical=false
+tex.flipHorizontal=false
+tex.linearFilter=true
+tex.repeatWrap=true

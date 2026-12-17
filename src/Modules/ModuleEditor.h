@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include "Resources/ResourceMesh.h"
+#include "Resources/AssetMeta.h"
 
 class GameObject;
 
@@ -36,6 +37,11 @@ private:
     void RenderAboutModal();
     void RenderSaveSceneAsPopup();
     void RenderPlayToolbar();
+
+    // Opciones de importado (.meta) de un modelo o textura de /Assets
+    void OpenImportSettings(const std::string& assetPath);
+    void RenderImportSettingsWindow();
+    void RefreshTextureComponents(Castor::UID textureUID);
 
     GameObject* CreatePrimitiveObject(const std::string& name, Castor::ProceduralPrimitiveKind kind, GameObject* parent = nullptr);
     GameObject* CreatePrimitiveObject(const std::string& name, std::shared_ptr<class Mesh> mesh, GameObject* parent = nullptr);
@@ -72,6 +78,8 @@ private:
     std::string currentAssetsDir;
     std::string selectedAssetPath;
     std::string pendingDeleteAssetPath;
+    std::string importSettingsPath;          // Asset cuyas opciones se estan editando ("" = ventana cerrada)
+    Castor::AssetMeta importSettingsDraft;   // Copia editable del .meta (se aplica al pulsar Aplicar)
     AssetFavoriteFilter assetFavoriteFilter = AssetFavoriteFilter::None;
     float assetTileSize = 76.0f;
 

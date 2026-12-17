@@ -126,6 +126,7 @@ private:
     void CollectDynamicGeometryGameObjects(GameObject* go, std::vector<GameObject*>& outList) const;
     void ResetSceneReferences();
     void LoadStartupScene();
+    void FocusEditorCameraOnScene();
 
     enum class PlayRequest { None, Play, Pause, Resume, Step, Stop };
     void ProcessPlayRequest();

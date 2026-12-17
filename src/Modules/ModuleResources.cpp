@@ -8,8 +8,6 @@
 #include "Resources/ModelImporter.h"
 #include "Renderer/PrimitiveLibrary.h"
 #include "Core/Globals.h"
-#include <assimp/Importer.hpp>
-#include <assimp/scene.h>
 #include <algorithm>
 #include <filesystem>
 #include <functional>
@@ -126,6 +124,8 @@ bool ModuleResources::NeedsCompilation(const Castor::AssetMeta& meta, const std:
     }
 
     if (meta.type == Castor::ResourceType::Model) {
+        // .cmodel de una version anterior del formato: recompilar
+        if (Castor::ModelImporter::GetFileVersion(meta.libraryFile) != Castor::ModelImporter::VERSION) return true;
         if (meta.subMeshes.empty()) return true;
         for (const auto& sm : meta.subMeshes) {
             if (sm.uid == Castor::INVALID_UID || sm.libraryFile.empty() || !std::filesystem::exists(sm.libraryFile)) {
@@ -135,31 +135,6 @@ bool ModuleResources::NeedsCompilation(const Castor::AssetMeta& meta, const std:
     }
 
     return false;
-}
-
-std::string ModuleResources::ResolveModelDiffuseTextureCtex(const std::string& modelAssetPath) const {
-    std::filesystem::path modelDir = std::filesystem::path(modelAssetPath).parent_path();
-
-    Assimp::Importer importer;
-    const aiScene* scene = importer.ReadFile(modelAssetPath, 0);
-    if (!scene) return {};
-
-    for (unsigned int m = 0; m < scene->mNumMaterials; ++m) {
-        aiString texPath;
-        if (scene->mMaterials[m]->GetTexture(aiTextureType_DIFFUSE, 0, &texPath) == AI_SUCCESS) {
-            std::filesystem::path tp(texPath.C_Str());
-            std::filesystem::path candidate = modelDir / tp;
-            if (!std::filesystem::exists(candidate)) {
-                candidate = modelDir / tp.filename();
-            }
-            if (std::filesystem::exists(candidate)) {
-                if (const auto* texMeta = FindAssetMeta(candidate.string())) {
-                    return texMeta->libraryFile;
-                }
-            }
-        }
-    }
-    return {};
 }
 
 bool ModuleResources::CompileAsset(Castor::AssetMeta& meta) {
@@ -195,8 +170,16 @@ bool ModuleResources::CompileAsset(Castor::AssetMeta& meta) {
     }
 
     if (meta.type == Castor::ResourceType::Model) {
-        std::string resolvedTexCtex = ResolveModelDiffuseTextureCtex(meta.assetPath);
-        return Castor::ModelImporter::ExportWithMeta(meta, libraryRoot, resolvedTexCtex);
+        // Cada material del modelo reutiliza el .ctex de su textura en /Assets (importandola si hace falta),
+        // asi una textura compartida por varios modelos solo existe una vez en /Library y en memoria
+        auto resolveTexture = [this](const std::string& textureAssetPath) -> std::string {
+            const Castor::AssetMeta* texMeta = FindAssetMeta(textureAssetPath);
+            if (!texMeta && ImportAsset(textureAssetPath, false)) {
+                texMeta = FindAssetMeta(textureAssetPath);
+            }
+            return (texMeta && texMeta->type == Castor::ResourceType::Texture) ? texMeta->libraryFile : std::string();
+        };
+        return Castor::ModelImporter::ExportWithMeta(meta, libraryRoot, resolveTexture);
     }
 
     return false;

@@ -7,6 +7,7 @@
 #include "Scene/SceneSerializer.h"
 #include "Core/Application.h"
 #include "Core/Globals.h"
+#include "Modules/ModuleCamera.h"
 #include "Modules/ModuleModelLoader.h"
 #include "Modules/ModuleRender.h"
 #include "Modules/ModuleResources.h"
@@ -601,7 +602,10 @@ void ModuleScene::LoadStartupScene() {
     std::error_code ec;
     if (std::filesystem::exists(scenePath, ec)) {
         LOG("[Scene] Auto-loading startup scene '{}'", scenePath);
-        if (LoadScene(scenePath)) return;
+        if (LoadScene(scenePath)) {
+            FocusEditorCameraOnScene();
+            return;
+        }
     }
 
     // 2. Primera ejecucion: importar el modelo StreetEnvironment y guardar su escena
@@ -613,8 +617,15 @@ void ModuleScene::LoadStartupScene() {
     if (!modelPath.empty() && App && App->modelLoader) {
         LOG("[Scene] Startup scene not found, importing '{}'", modelPath);
         if (App->modelLoader->LoadModel(modelPath)) {
+            // El entorno no se mueve: Static para que entre en el Octree (culling y picking)
+            if (GameObject* streetGO = App->modelLoader->GetModelGameObject()) {
+                isBulkLoading = true;
+                streetGO->SetStatic(true, true);
+                isBulkLoading = false;
+            }
             RebuildOctree();
             SaveScene(scenePath);
+            FocusEditorCameraOnScene();
             return;
         }
     }
@@ -625,6 +636,14 @@ void ModuleScene::LoadStartupScene() {
     if (std::filesystem::exists(fallbackModel, ec) && App && App->modelLoader) {
         App->modelLoader->LoadModel(fallbackModel);
         RebuildOctree();
+    }
+}
+
+void ModuleScene::FocusEditorCameraOnScene() {
+    // Sin seleccion, la camara del editor encuadra la escena completa
+    selectedGameObject = nullptr;
+    if (App && App->camera) {
+        App->camera->FocusOnSelected(false);
     }
 }
 

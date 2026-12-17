@@ -86,7 +86,6 @@ private:
     bool NeedsCompilation(const Castor::AssetMeta& meta, const std::string& assetPath) const;
     bool CompileAsset(Castor::AssetMeta& meta);
     void RegisterMetaResources(const Castor::AssetMeta& meta);
-    std::string ResolveModelDiffuseTextureCtex(const std::string& modelAssetPath) const;
 
 private:
     std::string assetsRoot = "Assets";

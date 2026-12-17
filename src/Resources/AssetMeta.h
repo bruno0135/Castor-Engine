@@ -9,8 +9,18 @@
 
 namespace Castor {
 
+    // Conversion de ejes al importar un modelo (el motor usa Y hacia arriba)
+    enum class ModelAxisConversion : int {
+        None     = 0, // Tal como viene en el fichero
+        ZUpToYUp = 1, // Modelo con Z arriba (3ds Max, Blender...): rota -90 grados en X
+        YUpToZUp = 2  // Rota +90 grados en X
+    };
+
     struct ModelImportOptions {
-        float importScale          = 1.0f;
+        float importScale          = 1.0f;  // Escala global (se aplica al nodo raiz)
+        ModelAxisConversion axisConversion = ModelAxisConversion::None;
+        bool ignoreCameras         = true;  // No crear GameObjects para las camaras del fichero
+        bool ignoreLights          = true;  // No crear GameObjects para las luces del fichero
         bool flipUVs               = false;
         bool genSmoothNormals      = true;
         bool joinIdenticalVertices = true;

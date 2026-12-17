@@ -96,10 +96,14 @@ namespace Castor {
         if (meta.type == ResourceType::Texture) {
             file << "tex.generateMipmaps=" << (meta.textureOptions.generateMipmaps ? "true" : "false") << "\n";
             file << "tex.flipVertical=" << (meta.textureOptions.flipVertical ? "true" : "false") << "\n";
+            file << "tex.flipHorizontal=" << (meta.textureOptions.flipHorizontal ? "true" : "false") << "\n";
             file << "tex.linearFilter=" << (meta.textureOptions.linearFilter ? "true" : "false") << "\n";
             file << "tex.repeatWrap=" << (meta.textureOptions.repeatWrap ? "true" : "false") << "\n";
         } else if (meta.type == ResourceType::Model) {
             file << "model.importScale=" << meta.modelOptions.importScale << "\n";
+            file << "model.axisConversion=" << static_cast<int>(meta.modelOptions.axisConversion) << "\n";
+            file << "model.ignoreCameras=" << (meta.modelOptions.ignoreCameras ? "true" : "false") << "\n";
+            file << "model.ignoreLights=" << (meta.modelOptions.ignoreLights ? "true" : "false") << "\n";
             file << "model.flipUVs=" << (meta.modelOptions.flipUVs ? "true" : "false") << "\n";
             file << "model.genSmoothNormals=" << (meta.modelOptions.genSmoothNormals ? "true" : "false") << "\n";
             file << "model.joinIdenticalVertices=" << (meta.modelOptions.joinIdenticalVertices ? "true" : "false") << "\n";
@@ -149,12 +153,25 @@ namespace Castor {
                 outMeta.textureOptions.generateMipmaps = ParseBool(val, true);
             } else if (key == "tex.flipVertical") {
                 outMeta.textureOptions.flipVertical = ParseBool(val, false);
+            } else if (key == "tex.flipHorizontal") {
+                outMeta.textureOptions.flipHorizontal = ParseBool(val, false);
             } else if (key == "tex.linearFilter") {
                 outMeta.textureOptions.linearFilter = ParseBool(val, true);
             } else if (key == "tex.repeatWrap") {
                 outMeta.textureOptions.repeatWrap = ParseBool(val, true);
             } else if (key == "model.importScale") {
                 try { outMeta.modelOptions.importScale = std::stof(val); } catch (...) {}
+            } else if (key == "model.axisConversion") {
+                try {
+                    const int axis = std::stoi(val);
+                    if (axis >= 0 && axis <= static_cast<int>(ModelAxisConversion::YUpToZUp)) {
+                        outMeta.modelOptions.axisConversion = static_cast<ModelAxisConversion>(axis);
+                    }
+                } catch (...) {}
+            } else if (key == "model.ignoreCameras") {
+                outMeta.modelOptions.ignoreCameras = ParseBool(val, true);
+            } else if (key == "model.ignoreLights") {
+                outMeta.modelOptions.ignoreLights = ParseBool(val, true);
             } else if (key == "model.flipUVs") {
                 outMeta.modelOptions.flipUVs = ParseBool(val, false);
             } else if (key == "model.genSmoothNormals") {

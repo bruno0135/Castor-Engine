@@ -30,7 +30,8 @@ namespace Castor {
             TEX_FLAG_MIPMAPS       = 1u << 0,
             TEX_FLAG_FLIP_VERTICAL = 1u << 1,
             TEX_FLAG_LINEAR_FILTER = 1u << 2,
-            TEX_FLAG_REPEAT_WRAP   = 1u << 3
+            TEX_FLAG_REPEAT_WRAP   = 1u << 3,
+            TEX_FLAG_FLIP_HORIZONTAL = 1u << 4
         };
 
         uint32_t PackOptions(const TextureImportOptions& opt) {
@@ -39,6 +40,7 @@ namespace Castor {
             if (opt.flipVertical)    f |= TEX_FLAG_FLIP_VERTICAL;
             if (opt.linearFilter)    f |= TEX_FLAG_LINEAR_FILTER;
             if (opt.repeatWrap)      f |= TEX_FLAG_REPEAT_WRAP;
+            if (opt.flipHorizontal)  f |= TEX_FLAG_FLIP_HORIZONTAL;
             return f;
         }
 
@@ -48,6 +50,7 @@ namespace Castor {
             opt.flipVertical    = (flags & TEX_FLAG_FLIP_VERTICAL) != 0;
             opt.linearFilter    = (flags & TEX_FLAG_LINEAR_FILTER) != 0;
             opt.repeatWrap      = (flags & TEX_FLAG_REPEAT_WRAP) != 0;
+            opt.flipHorizontal  = (flags & TEX_FLAG_FLIP_HORIZONTAL) != 0;
             return opt;
         }
     } // namespace
@@ -92,6 +95,11 @@ namespace Castor {
                 sourceImagePath, reinterpret_cast<const char*>(iluErrorString(err)));
             ilDeleteImages(1, &imageID);
             return false;
+        }
+
+        // Flip X: espejo horizontal de los pixeles (el flip Y se resuelve con el origen de DevIL)
+        if (options.flipHorizontal && !iluMirror()) {
+            LOG("[TextureImporter Warning] Could not mirror '{}' horizontally", sourceImagePath);
         }
 
         ILint width = ilGetInteger(IL_IMAGE_WIDTH);

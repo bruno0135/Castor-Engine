@@ -1,0 +1,11 @@
+version=1
+uuid=A70D9040BF70391A
+type=Texture
+assetPath=Assets/StreetEnvironment/building 06_ c.tga
+libraryFile=Library/Textures/A70D9040BF70391A.ctex
+sourceTimestamp=-4640133654289319522
+tex.generateMipmaps=true
+tex.flipVertical=false
+tex.flipHorizontal=false
+tex.linearFilter=true
+tex.repeatWrap=true

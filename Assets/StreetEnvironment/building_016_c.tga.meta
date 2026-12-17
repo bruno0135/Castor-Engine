@@ -1,0 +1,11 @@
+version=1
+uuid=66C33723CF46383C
+type=Texture
+assetPath=Assets/StreetEnvironment/building_016_c.tga
+libraryFile=Library/Textures/66C33723CF46383C.ctex
+sourceTimestamp=-4640133654283759397
+tex.generateMipmaps=true
+tex.flipVertical=false
+tex.flipHorizontal=false
+tex.linearFilter=true
+tex.repeatWrap=true

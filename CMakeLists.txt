@@ -63,3 +63,5 @@ if(TARGET DevIL::ILUT)
 endif()
 
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT CastorEngine)
+# Al depurar desde Visual Studio, ejecutar desde la raiz del repositorio (donde esta Assets/)
+set_property(TARGET CastorEngine PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

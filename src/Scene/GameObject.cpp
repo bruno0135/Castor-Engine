@@ -64,18 +64,10 @@ ComponentTransform* GameObject::GetTransform() const {
 }
 
 void GameObject::SetActive(bool active) {
-    if (isActive != active) {
-        isActive = active;
-        for (auto& comp : components) {
-            if (comp) {
-                if (isActive && comp->IsActive()) {
-                    comp->Enable();
-                } else if (!isActive) {
-                    comp->Disable();
-                }
-            }
-        }
-    }
+    // Solo cambia el estado del GameObject: el render, el picking y los updates ya
+    // comprueban IsActive()/IsActiveInHierarchy(). Los componentes conservan su
+    // propio estado activo para que al reactivar el objeto vuelvan tal y como estaban.
+    isActive = active;
 }
 
 bool GameObject::IsActiveInHierarchy() const {

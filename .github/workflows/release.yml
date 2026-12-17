@@ -1,0 +1,121 @@
+# Compila Castor Engine en Release (Windows x64) y empaqueta la build con la estructura de la entrega:
+#
+#   Castor Engine vX.Y/
+#     CastorEngine/      -> CastorEngine.exe + DLLs + Assets/
+#     README.md
+#     LICENCE.md
+#     Licences/
+#
+# - Ejecucion manual (Actions > Build & Release > Run workflow): compila y deja el zip como artefacto
+#   descargable. Si se marca "publish", ademas crea la release de GitHub con el zip.
+# - Push de un tag "v*" (p. ej. v2.0): compila y publica la release automaticamente.
+name: Build & Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version de la build (nombre de la carpeta y del tag), p. ej. v2.0"
+        required: true
+        default: "v2.0"
+      publish:
+        description: "Publicar la release en GitHub con el zip"
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+  VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-binary-cache
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $version = if ("${{ github.event_name }}" -eq "push") { "${{ github.ref_name }}" } else { "${{ inputs.version }}" }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "folder=Castor Engine $version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # vcpkg propio (el baseline de vcpkg-configuration.json necesita el historial completo)
+      - name: Clone vcpkg
+        shell: pwsh
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git "$env:VCPKG_ROOT"
+          & "$env:VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+          New-Item -ItemType Directory -Force -Path "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
+
+      # Cache de las dependencias compiladas: la primera ejecucion tarda bastante mas que las siguientes
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-x64-windows-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: vcpkg-x64-windows-
+
+      - name: Configure
+        shell: pwsh
+        run: >
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x64-windows
+
+      - name: Build (Release)
+        shell: pwsh
+        run: cmake --build build --config Release --parallel
+
+      - name: Package
+        id: package
+        shell: pwsh
+        run: |
+          $root = "dist/${{ steps.version.outputs.folder }}"
+          $engine = "$root/CastorEngine"
+          New-Item -ItemType Directory -Force -Path $engine | Out-Null
+
+          # Ejecutable y DLLs (sin .pdb, .lib ni ficheros intermedios)
+          Copy-Item "build/Release/CastorEngine.exe" $engine
+          Get-ChildItem "build/Release" -Filter *.dll | Copy-Item -Destination $engine
+
+          # Recursos: /Assets con sus .meta (/Library se regenera al arrancar)
+          Copy-Item "Assets" "$engine/Assets" -Recurse
+
+          # Documentacion y licencias
+          Copy-Item "README.md" $root
+          Copy-Item "LICENCE.md" $root
+          Copy-Item "Licences" "$root/Licences" -Recurse
+
+          $zip = "dist/CastorEngine-${{ steps.version.outputs.version }}.zip"
+          Compress-Archive -Path $root -DestinationPath $zip -CompressionLevel Optimal
+          $sizeMB = [math]::Round((Get-Item $zip).Length / 1MB, 1)
+          Write-Host "Zip: $zip ($sizeMB MB)"
+          Get-ChildItem $engine | Format-Table Name, Length
+          if ($sizeMB -gt 200) { throw "La build ocupa $sizeMB MB (maximo 200 MB)" }
+          "zip=$zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CastorEngine-${{ steps.version.outputs.version }}
+          path: ${{ steps.package.outputs.zip }}
+
+      - name: Publish GitHub release
+        if: github.event_name == 'push' || inputs.publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >
+          gh release create "${{ steps.version.outputs.version }}" "${{ steps.package.outputs.zip }}"
+          --target "${{ github.sha }}"
+          --title "Castor Engine ${{ steps.version.outputs.version }}"
+          --notes "Build Release (Windows x64) de la entrega A2 - Editor del motor. Descomprimir y ejecutar CastorEngine/CastorEngine.exe."

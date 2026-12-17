@@ -440,7 +440,9 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
                         auto* parentTex = go->GetParent()->GetComponent<ComponentTexture>();
                         if (parentTex) tid = parentTex->GetActiveTextureID();
                     }
-                    if (tid == 0 && activeTexture && activeTexture->IsValid()) {
+                    // Textura global solo para objetos sin componente Texture propio: una malla
+                    // importada sin material debe verse sin textura, no con la de otro modelo
+                    if (tid == 0 && !texComp && activeTexture && activeTexture->IsValid()) {
                         tid = activeTexture->GetID();
                     }
                 }

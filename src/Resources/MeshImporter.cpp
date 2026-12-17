@@ -257,8 +257,11 @@ namespace Castor {
             outVertices.push_back(vertex);
         }
 
+        outIndices.reserve(static_cast<size_t>(mesh->mNumFaces) * 3);
         for (unsigned int f = 0; f < mesh->mNumFaces; ++f) {
             const aiFace& face = mesh->mFaces[f];
+            // Se dibuja con GL_TRIANGLES: lineas o puntos sueltos desalinearian los indices
+            if (face.mNumIndices != 3) continue;
             for (unsigned int j = 0; j < face.mNumIndices; ++j) {
                 outIndices.push_back(face.mIndices[j]);
             }

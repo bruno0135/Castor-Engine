@@ -271,6 +271,7 @@ UpdateStatus ModuleEditor::Update() {
     if (showAssets)        RenderAssetsPanel();
     if (showAbout)         RenderAboutModal();
     RenderSaveSceneAsPopup();
+    RenderImportSettingsWindow();
 
     ImGuiIO& io = ImGui::GetIO();
     const bool inPlayMode = App->scene && App->scene->IsInPlayMode();
@@ -1530,6 +1531,7 @@ void ModuleEditor::RenderInspectorPanel() {
                             ImGui::Separator();
                             ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Opciones de Importacion (.meta):");
                             ImGui::Checkbox("Generar Mipmaps##meta", &meta->textureOptions.generateMipmaps);
+                            ImGui::Checkbox("Invertir Horizontal (Flip X)##meta", &meta->textureOptions.flipHorizontal);
                             ImGui::Checkbox("Invertir Vertical (Flip Y)##meta", &meta->textureOptions.flipVertical);
                             ImGui::Checkbox("Filtro Lineal (vs Nearest)##meta", &meta->textureOptions.linearFilter);
                             ImGui::Checkbox("Wrap Repeat (vs Clamp)##meta", &meta->textureOptions.repeatWrap);
@@ -2759,6 +2761,19 @@ void ModuleEditor::RenderAssetsPanel() {
     }
     if (!canDeleteSel) ImGui::EndDisabled();
 
+    const Castor::AssetMeta* selectedMetaForImport = selectedAssetPath.empty() ? nullptr : App->resources->FindAssetMeta(selectedAssetPath);
+    const bool canEditImport = selectedMetaForImport &&
+        (selectedMetaForImport->type == Castor::ResourceType::Model || selectedMetaForImport->type == Castor::ResourceType::Texture);
+    ImGui::SameLine();
+    if (!canEditImport) ImGui::BeginDisabled();
+    if (ImGui::Button("Opciones de Importado")) {
+        OpenImportSettings(selectedAssetPath);
+    }
+    if (!canEditImport) ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Editar las opciones de importado (.meta) del modelo o textura seleccionado");
+    }
+
     ImGui::Separator();
 
     // ─── Two-Pane Layout: Left (Favorites + Folder Tree) | Right (Grid + Bar)
@@ -3124,6 +3139,10 @@ void ModuleEditor::RenderAssetsPanel() {
                 if (selGO && ImGui::MenuItem("Asignar Malla al Seleccionado")) {
                     AssignMeshUIDToGameObject(selGO, meta->uid);
                 }
+            }
+            if ((resType == Castor::ResourceType::Model || resType == Castor::ResourceType::Texture) && meta &&
+                ImGui::MenuItem("Opciones de Importado...")) {
+                OpenImportSettings(fullPath);
             }
             if (ext != ".meta" && ImGui::MenuItem("Reimportar (.meta -> /Library)")) {
                 App->resources->ReimportAsset(fullPath);
@@ -3615,6 +3634,125 @@ void ModuleEditor::RenderPlayToolbar() {
         ImGui::TextDisabled("t=%.2fs  frame %llu", scene->GetGameTime(),
                             static_cast<unsigned long long>(scene->GetGameFrameCount()));
     }
+}
+
+void ModuleEditor::OpenImportSettings(const std::string& assetPath) {
+    if (!App || !App->resources) return;
+    const Castor::AssetMeta* meta = App->resources->FindAssetMeta(assetPath);
+    if (!meta || (meta->type != Castor::ResourceType::Model && meta->type != Castor::ResourceType::Texture)) return;
+    importSettingsPath = assetPath;
+    importSettingsDraft = *meta;
+}
+
+void ModuleEditor::RefreshTextureComponents(Castor::UID textureUID) {
+    auto reloadedRes = App->resources->GetTextureResource(textureUID);
+    if (!reloadedRes) return;
+    std::function<void(GameObject*)> refresh = [&](GameObject* go) {
+        if (!go) return;
+        if (auto* tc = go->GetComponent<ComponentTexture>()) {
+            if (tc->GetResourceUID() == textureUID) {
+                tc->SetResource(reloadedRes);
+            }
+        }
+        for (const auto& child : go->GetChildren()) refresh(child.get());
+    };
+    refresh(App->GetRootGameObject());
+}
+
+void ModuleEditor::RenderImportSettingsWindow() {
+    if (importSettingsPath.empty() || !App || !App->resources) return;
+    if (!App->resources->FindAssetMeta(importSettingsPath)) {
+        importSettingsPath.clear(); // El asset se ha borrado
+        return;
+    }
+
+    bool open = true;
+    ImGui::SetNextWindowSize(ImVec2(430.0f, 0.0f), ImGuiCond_Appearing);
+    if (!ImGui::Begin("Import Settings", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::End();
+        if (!open) importSettingsPath.clear();
+        return;
+    }
+
+    Castor::AssetMeta& draft = importSettingsDraft;
+    ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "%s", importSettingsPath.c_str());
+    ImGui::TextDisabled("UID: %s | Library: %s", Castor::UUID::ToHexString(draft.uid).c_str(), draft.libraryFile.c_str());
+    ImGui::Separator();
+
+    if (draft.type == Castor::ResourceType::Texture) {
+        auto& opt = draft.textureOptions;
+        ImGui::Text("Filtrado");
+        int filter = opt.linearFilter ? 0 : 1;
+        ImGui::RadioButton("Lineal##ImpFilter", &filter, 0); ImGui::SameLine();
+        ImGui::RadioButton("Nearest (pixel art)##ImpFilter", &filter, 1);
+        opt.linearFilter = (filter == 0);
+        ImGui::Checkbox("Generar Mipmaps##Imp", &opt.generateMipmaps);
+
+        ImGui::Spacing();
+        ImGui::Text("Wrapping");
+        int wrap = opt.repeatWrap ? 0 : 1;
+        ImGui::RadioButton("Repeat##ImpWrap", &wrap, 0); ImGui::SameLine();
+        ImGui::RadioButton("Clamp to Edge##ImpWrap", &wrap, 1);
+        opt.repeatWrap = (wrap == 0);
+
+        ImGui::Spacing();
+        ImGui::Text("Flip");
+        ImGui::Checkbox("Flip X (horizontal)##Imp", &opt.flipHorizontal); ImGui::SameLine();
+        ImGui::Checkbox("Flip Y (vertical)##Imp", &opt.flipVertical);
+    } else if (draft.type == Castor::ResourceType::Model) {
+        auto& opt = draft.modelOptions;
+        ImGui::DragFloat("Escala Global##Imp", &opt.importScale, 0.01f, 0.001f, 1000.0f, "%.3f");
+        if (opt.importScale <= 0.0f) opt.importScale = 0.001f;
+
+        const char* axisItems[] = { "Original (sin cambios)", "Z-Up -> Y-Up (rotar -90 en X)", "Y-Up -> Z-Up (rotar +90 en X)" };
+        int axis = static_cast<int>(opt.axisConversion);
+        if (ImGui::Combo("Ejes##Imp", &axis, axisItems, IM_ARRAYSIZE(axisItems))) {
+            opt.axisConversion = static_cast<Castor::ModelAxisConversion>(axis);
+        }
+
+        ImGui::Checkbox("Ignorar Camaras##Imp", &opt.ignoreCameras);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Si se desactiva, cada camara del fichero se crea como GameObject con un componente Camera");
+        ImGui::SameLine();
+        ImGui::Checkbox("Ignorar Luces##Imp", &opt.ignoreLights);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Si se desactiva, cada luz del fichero se crea como GameObject vacio (marcador)");
+
+        ImGui::Spacing();
+        ImGui::Checkbox("Importar Texturas##Imp", &opt.importTextures);
+        ImGui::Checkbox("Flip UVs##Imp", &opt.flipUVs);
+        ImGui::Checkbox("Normales Suaves##Imp", &opt.genSmoothNormals); ImGui::SameLine();
+        ImGui::Checkbox("Unir Vertices##Imp", &opt.joinIdenticalVertices);
+
+        ImGui::Spacing();
+        ImGui::TextWrapped("La escala, los ejes y las camaras/luces se aplican a las nuevas instancias del modelo "
+                           "(vuelve a arrastrarlo a la escena tras reimportar).");
+    }
+
+    ImGui::Separator();
+    if (ImGui::Button("Aplicar y Reimportar")) {
+        Castor::AssetMeta applied = draft;
+        if (App->resources->UpdateAssetMeta(applied, true)) {
+            if (const Castor::AssetMeta* updated = App->resources->FindAssetMeta(importSettingsPath)) {
+                importSettingsDraft = *updated;
+            }
+            if (applied.type == Castor::ResourceType::Texture) {
+                RefreshTextureComponents(applied.uid);
+            }
+            LOG("[Assets] Import settings applied and '{}' reimported into /Library", importSettingsPath);
+        } else {
+            LOG("[Assets] Error: could not apply import settings for '{}'", importSettingsPath);
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Revertir")) {
+        OpenImportSettings(importSettingsPath);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cerrar")) {
+        open = false;
+    }
+
+    ImGui::End();
+    if (!open) importSettingsPath.clear();
 }
 
 void ModuleEditor::RenderSaveSceneAsPopup() {

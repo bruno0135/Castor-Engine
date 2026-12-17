@@ -1,0 +1,11 @@
+version=1
+uuid=420603BB31005299
+type=Texture
+assetPath=Assets/StreetEnvironment/Building_V01_C.png
+libraryFile=Library/Textures/420603BB31005299.ctex
+sourceTimestamp=-4640133654292027763
+tex.generateMipmaps=true
+tex.flipVertical=false
+tex.flipHorizontal=false
+tex.linearFilter=true
+tex.repeatWrap=true

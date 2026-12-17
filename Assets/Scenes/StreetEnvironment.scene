@@ -1,0 +1,1942 @@
+{
+  "format": "CastorScene",
+  "version": 1,
+  "root": {
+    "name": "Scene",
+    "active": true,
+    "static": false,
+    "components": [
+      {
+        "type": "Transform",
+        "active": true,
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    ],
+    "children": [
+      {
+        "name": "StreetEnvironment",
+        "active": true,
+        "static": true,
+        "components": [
+          {
+            "type": "Transform",
+            "active": true,
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              -0.0,
+              0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ],
+        "children": [
+          {
+            "name": "Dummy001",
+            "active": true,
+            "static": true,
+            "components": [
+              {
+                "type": "Transform",
+                "active": true,
+                "position": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "rotation": [
+                  -90.0,
+                  0.0,
+                  -0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            ],
+            "children": [
+              {
+                "name": "City_building_004",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -41.47589111328125,
+                      21.01409912109375,
+                      0.0
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -0.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_004",
+                    "resourceUID": "F32D53FD5C3F0922",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/F32D53FD5C3F0922.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "F101EB14FB77D3D0",
+                    "path": "Assets/StreetEnvironment/building03_c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building03_c.tga",
+                    "libraryFile": "Library/Textures/F101EB14FB77D3D0.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_001",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      17.707164764404297,
+                      20.05327606201172,
+                      2.121072952832037e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -0.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_001",
+                    "resourceUID": "814EF7E42AAFA18E",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/814EF7E42AAFA18E.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "6DD5A7F55E4D3C4A",
+                    "path": "Assets/StreetEnvironment/Building_V02_C.png",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/Building_V02_C.png",
+                    "libraryFile": "Library/Textures/6DD5A7F55E4D3C4A.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_007",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      16.0104923248291,
+                      37.4932861328125,
+                      -1.5106878663573298e-06
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -0.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_007",
+                    "resourceUID": "DD4D21803FF1EE2A",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/DD4D21803FF1EE2A.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "66C33723CF46383C",
+                    "path": "Assets/StreetEnvironment/building_016_c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building_016_c.tga",
+                    "libraryFile": "Library/Textures/66C33723CF46383C.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_008",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      40.97999572753906,
+                      18.270824432373047,
+                      -2.0522466002148576e-06
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      90.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_008",
+                    "resourceUID": "58A4514C82903358",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/58A4514C82903358.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "C8A834B3CD936F5C",
+                    "path": "Assets/StreetEnvironment/building_025_c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building_025_c.tga",
+                    "libraryFile": "Library/Textures/C8A834B3CD936F5C.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "Line002",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -2.1597719192504883,
+                      1.8538382053375244,
+                      0.0
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -90.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "Line002",
+                    "resourceUID": "8DBFE7F8E21B5B06",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/8DBFE7F8E21B5B06.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "",
+                    "path": "",
+                    "useCheckerboard": false
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "Plane001",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -0.02860260009765625,
+                      0.026032090187072754,
+                      0.0
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -0.0
+                    ],
+                    "scale": [
+                      0.9966352581977844,
+                      0.9706164598464966,
+                      0.9966352581977844
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "Plane001",
+                    "resourceUID": "B22254E87EEDE4C7",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/B22254E87EEDE4C7.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "",
+                    "path": "",
+                    "useCheckerboard": false
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_010",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      25.154010772705078,
+                      -39.15372085571289,
+                      8.553864176974457e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      90.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_010",
+                    "resourceUID": "104058B03E98AA13",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/104058B03E98AA13.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "3C0569459B5D33FE",
+                    "path": "Assets/StreetEnvironment/building 01_c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building 01_c.tga",
+                    "libraryFile": "Library/Textures/3C0569459B5D33FE.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_011",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      30.134540557861328,
+                      37.4932861328125,
+                      -1.5106878663573298e-06
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -0.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_011",
+                    "resourceUID": "287719D40C9236E2",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/287719D40C9236E2.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "66C33723CF46383C",
+                    "path": "Assets/StreetEnvironment/building_016_c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building_016_c.tga",
+                    "libraryFile": "Library/Textures/66C33723CF46383C.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_013",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -42.288055419921875,
+                      33.201576232910156,
+                      5.014607040720875e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      90.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_013",
+                    "resourceUID": "D9209940A1D6CF36",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/D9209940A1D6CF36.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "A70D9040BF70391A",
+                    "path": "Assets/StreetEnvironment/building 06_ c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building 06_ c.tga",
+                    "libraryFile": "Library/Textures/A70D9040BF70391A.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_014",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -19.439706802368164,
+                      32.061729431152344,
+                      0.0
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -180.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_014",
+                    "resourceUID": "357AC8FC14016001",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/357AC8FC14016001.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "F101EB14FB77D3D0",
+                    "path": "Assets/StreetEnvironment/building03_c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building03_c.tga",
+                    "libraryFile": "Library/Textures/F101EB14FB77D3D0.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_016",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      34.270423889160156,
+                      -41.972747802734375,
+                      8.553864176974457e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -180.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_016",
+                    "resourceUID": "EE73858A9BE6CA25",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/EE73858A9BE6CA25.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "3C0569459B5D33FE",
+                    "path": "Assets/StreetEnvironment/building 01_c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building 01_c.tga",
+                    "libraryFile": "Library/Textures/3C0569459B5D33FE.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_017",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      44.26008224487305,
+                      -39.15372085571289,
+                      8.553864176974457e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      90.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_017",
+                    "resourceUID": "B806B32F4AC4DFB3",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/B806B32F4AC4DFB3.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "3C0569459B5D33FE",
+                    "path": "Assets/StreetEnvironment/building 01_c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building 01_c.tga",
+                    "libraryFile": "Library/Textures/3C0569459B5D33FE.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_022",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -20.831323623657227,
+                      -27.426488876342773,
+                      0.0
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      179.99998474121094
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_022",
+                    "resourceUID": "679D92916525C933",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/679D92916525C933.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "75703D7E12DA1D01",
+                    "path": "Assets/StreetEnvironment/building05 _c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building05 _c.tga",
+                    "libraryFile": "Library/Textures/75703D7E12DA1D01.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_023",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      42.13064193725586,
+                      37.4932861328125,
+                      -1.5106878663573298e-06
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -0.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_023",
+                    "resourceUID": "66A8E40AE30F6B03",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/66A8E40AE30F6B03.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "66C33723CF46383C",
+                    "path": "Assets/StreetEnvironment/building_016_c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building_016_c.tga",
+                    "libraryFile": "Library/Textures/66C33723CF46383C.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_024",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -20.572771072387695,
+                      43.060829162597656,
+                      -0.06919445842504501
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      180.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_024",
+                    "resourceUID": "FD06AD28E6A51848",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/FD06AD28E6A51848.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "C8A834B3CD936F5C",
+                    "path": "Assets/StreetEnvironment/building_025_c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building_025_c.tga",
+                    "libraryFile": "Library/Textures/C8A834B3CD936F5C.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_026",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      31.51188850402832,
+                      -16.446016311645508,
+                      0.0
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      180.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_026",
+                    "resourceUID": "709E555F3D3DA2B6",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/709E555F3D3DA2B6.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "75703D7E12DA1D01",
+                    "path": "Assets/StreetEnvironment/building05 _c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building05 _c.tga",
+                    "libraryFile": "Library/Textures/75703D7E12DA1D01.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_028",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      13.38798999786377,
+                      -33.75503921508789,
+                      -9.383451811117993e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -0.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_028",
+                    "resourceUID": "FA4D812C20F12FEA",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/FA4D812C20F12FEA.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "420603BB31005299",
+                    "path": "Assets/StreetEnvironment/Building_V01_C.png",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/Building_V01_C.png",
+                    "libraryFile": "Library/Textures/420603BB31005299.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "Object010",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -2.5033531188964844,
+                      15.800846099853516,
+                      0.0
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -0.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "Object010",
+                    "resourceUID": "849F5E0CDF55514B",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/849F5E0CDF55514B.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "",
+                    "path": "",
+                    "useCheckerboard": false
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_030",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -42.8072395324707,
+                      -41.83556365966797,
+                      -9.383451811117993e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -90.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_030",
+                    "resourceUID": "B05755606FA70F82",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/B05755606FA70F82.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "420603BB31005299",
+                    "path": "Assets/StreetEnvironment/Building_V01_C.png",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/Building_V01_C.png",
+                    "libraryFile": "Library/Textures/420603BB31005299.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_031",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -34.679481506347656,
+                      -41.83556365966797,
+                      -9.383451811117993e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -90.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_031",
+                    "resourceUID": "3D5C82F205C6EA6A",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/3D5C82F205C6EA6A.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "420603BB31005299",
+                    "path": "Assets/StreetEnvironment/Building_V01_C.png",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/Building_V01_C.png",
+                    "libraryFile": "Library/Textures/420603BB31005299.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_032",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -29.478403091430664,
+                      21.01409912109375,
+                      0.0
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -0.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_032",
+                    "resourceUID": "057823CC638F3B7E",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/057823CC638F3B7E.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "F101EB14FB77D3D0",
+                    "path": "Assets/StreetEnvironment/building03_c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building03_c.tga",
+                    "libraryFile": "Library/Textures/F101EB14FB77D3D0.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_033",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -32.36149597167969,
+                      42.37042236328125,
+                      5.014607040720875e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -0.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_033",
+                    "resourceUID": "E24F6CE122FFC28B",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/E24F6CE122FFC28B.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "A70D9040BF70391A",
+                    "path": "Assets/StreetEnvironment/building 06_ c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building 06_ c.tga",
+                    "libraryFile": "Library/Textures/A70D9040BF70391A.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_034",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      16.049516677856445,
+                      -16.696884155273438,
+                      0.0
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -90.00001525878906
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_034",
+                    "resourceUID": "68CC85704D56CB46",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/68CC85704D56CB46.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "75703D7E12DA1D01",
+                    "path": "Assets/StreetEnvironment/building05 _c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building05 _c.tga",
+                    "libraryFile": "Library/Textures/75703D7E12DA1D01.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_035",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      13.38798999786377,
+                      -40.80251693725586,
+                      -9.383451811117993e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -0.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_035",
+                    "resourceUID": "9114BA06FF442378",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/9114BA06FF442378.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "420603BB31005299",
+                    "path": "Assets/StreetEnvironment/Building_V01_C.png",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/Building_V01_C.png",
+                    "libraryFile": "Library/Textures/420603BB31005299.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_036",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -31.216331481933594,
+                      33.201576232910156,
+                      5.014607040720875e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -90.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_036",
+                    "resourceUID": "47270B3505DEF150",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/47270B3505DEF150.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "A70D9040BF70391A",
+                    "path": "Assets/StreetEnvironment/building 06_ c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building 06_ c.tga",
+                    "libraryFile": "Library/Textures/A70D9040BF70391A.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_037",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -20.31769371032715,
+                      -16.16360855102539,
+                      0.0
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      179.99998474121094
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_037",
+                    "resourceUID": "7B44FBE75F437509",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/7B44FBE75F437509.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "75703D7E12DA1D01",
+                    "path": "Assets/StreetEnvironment/building05 _c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building05 _c.tga",
+                    "libraryFile": "Library/Textures/75703D7E12DA1D01.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_038",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -41.64900207519531,
+                      -16.495393753051758,
+                      0.0
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -90.00001525878906
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_038",
+                    "resourceUID": "34E7133A86876B3A",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/34E7133A86876B3A.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "75703D7E12DA1D01",
+                    "path": "Assets/StreetEnvironment/building05 _c.tga",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/building05 _c.tga",
+                    "libraryFile": "Library/Textures/75703D7E12DA1D01.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_039",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -42.8072395324707,
+                      -30.643888473510742,
+                      -9.383451811117993e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -90.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_039",
+                    "resourceUID": "63CC9F5C457A9133",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/63CC9F5C457A9133.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "420603BB31005299",
+                    "path": "Assets/StreetEnvironment/Building_V01_C.png",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/Building_V01_C.png",
+                    "libraryFile": "Library/Textures/420603BB31005299.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_040",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      -34.679481506347656,
+                      -30.643888473510742,
+                      -9.383451811117993e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      -90.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_040",
+                    "resourceUID": "9D7020157F350DD8",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/9D7020157F350DD8.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "420603BB31005299",
+                    "path": "Assets/StreetEnvironment/Building_V01_C.png",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/Building_V01_C.png",
+                    "libraryFile": "Library/Textures/420603BB31005299.ctex"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "name": "City_building_041",
+                "active": true,
+                "static": true,
+                "components": [
+                  {
+                    "type": "Transform",
+                    "active": true,
+                    "position": [
+                      30.69527816772461,
+                      21.612646102905273,
+                      2.121072952832037e-07
+                    ],
+                    "rotation": [
+                      -0.0,
+                      0.0,
+                      90.0
+                    ],
+                    "scale": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "type": "Mesh",
+                    "active": true,
+                    "meshName": "City_building_041",
+                    "resourceUID": "8335C42665E27FBF",
+                    "showVertexNormals": false,
+                    "showFaceNormals": false,
+                    "normalLineLength": 0.15000000596046448,
+                    "showAABB": false,
+                    "showOBB": false,
+                    "aabbColor": [
+                      0.20000000298023224,
+                      1.0,
+                      0.20000000298023224,
+                      1.0
+                    ],
+                    "obbColor": [
+                      0.20000000298023224,
+                      0.6000000238418579,
+                      1.0,
+                      1.0
+                    ],
+                    "assetsFile": "Assets/StreetEnvironment/StreetEnvironment.fbx",
+                    "libraryFile": "Library/Meshes/8335C42665E27FBF.cmesh",
+                    "primitive": "None"
+                  },
+                  {
+                    "type": "Texture",
+                    "active": true,
+                    "resourceUID": "6DD5A7F55E4D3C4A",
+                    "path": "Assets/StreetEnvironment/Building_V02_C.png",
+                    "useCheckerboard": false,
+                    "assetsFile": "Assets/StreetEnvironment/Building_V02_C.png",
+                    "libraryFile": "Library/Textures/6DD5A7F55E4D3C4A.ctex"
+                  }
+                ],
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
