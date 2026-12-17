@@ -50,10 +50,12 @@ En esta segunda entrega (**A2 - Editor del motor**) el motor ya no depende de lo
 | **Seleccionar un GameObject en el mundo** | Clic izquierdo en el *Scene Viewport* (raycast acelerado con Octree + test rayo-triángulo). El seleccionado se resalta con su AABB en amarillo |
 | **Seleccionar en la jerarquía** | Clic en el panel *Hierarchy* |
 | **Cambiar de padre (reparent)** | Arrastrar un GameObject sobre otro en la jerarquía (se conserva la transformación en el mundo) |
-| **Desvincular** | Arrastrar al fondo de la jerarquía o menú contextual |
+| **Desvincular** | Arrastrar al espacio vacío bajo la jerarquía o menú contextual |
+| **Reordenar entre hermanos** | Clic derecho sobre un nodo → `Move Up` / `Move Down` |
 | **Crear vacío / crear hijo / borrar** | Botones `+ Create Empty` y `Delete Selected`, o clic derecho sobre un nodo |
-| **Editar nombre, activo, Static y Transform** | Panel *Inspector* (posición, rotación y escala locales; la transformación global se muestra en solo lectura) |
-| **Cambiar malla o textura** | Arrastrar una malla o textura desde la ventana *Assets* a las ranuras del componente en el *Inspector* |
+| **Editar nombre, activo, Static y Transform** | Panel *Inspector* (posición, rotación y escala locales; la rotación se guarda como cuaternión y se edita en grados; la transformación global se muestra en solo lectura) |
+| **Activar / desactivar o quitar un componente** | Casilla `Enabled` y botón `X` en la cabecera de cada componente del *Inspector* |
+| **Cambiar malla o textura** | Arrastrar una malla o textura desde la ventana *Assets* a las ranuras del componente en el *Inspector*, o soltar una textura desde el explorador de Windows con un objeto seleccionado |
 | **Cámara como componente** | Añadir el componente `Camera` a un GameObject y editar FOV, near/far, aspect ratio y proyección en el *Inspector* |
 
 ### ▶️ Simulación (barra superior)
@@ -67,10 +69,12 @@ En esta segunda entrega (**A2 - Editor del motor**) el motor ya no depende de lo
 
 Mientras se está en Play la barra de menú se tiñe de color, no se puede guardar la escena y los objetos *Static* no se pueden mover.
 
+La pestaña **`Time`** de la ventana *Configuration* muestra los dos relojes: el **reloj de juego** (frames, tiempo y delta afectados por Play/Pausa y por la escala) y el **reloj real** (desde el arranque, no se detiene). La **escala de tiempo** se ajusta entre 0x y 4x (botón `1x` para restablecerla).
+
 ### 💾 Escenas
 
 * `File` → `Save Scene` (`Ctrl+S`), `Save Scene As...` (`Ctrl+Shift+S`), `Load Scene` y `New Scene`.
-* Las escenas se guardan en JSON (`Assets/Scenes/*.scene`) con toda la jerarquía, los componentes y las referencias (UID) a los recursos.
+* Las escenas se guardan en JSON (`Assets/Scenes/*.scene`) como una **lista plana de GameObjects**: cada uno con su **UID** propio, el **UID de su padre**, sus componentes (rotación como cuaternión `[x, y, z, w]`) y las referencias (UID) a los recursos. Al cargar se reconstruye la jerarquía a partir de los UID. Las escenas del formato anterior (v1, anidado) se siguen pudiendo abrir.
 
 ### 📁 Ventana *Assets* y recursos
 
@@ -93,7 +97,6 @@ Mientras se está en Play la barra de menú se tiñe de color, no se puede guard
 * **Visualización de depuración configurable** (menú `Debug`): rayo de picking con punto de impacto, aristas del frustum, AABB/OBB, nodos del Octree coloreados por profundidad, frustum congelable para ver el culling desde fuera, y estadísticas (mallas dibujadas/descartadas, tests realizados, tiempo de culling y de picking).
 * **Previsualización de cámaras de escena** y cambio rápido de cámara activa desde el viewport.
 * **Exportación a DDS** de cualquier textura desde el Inspector.
-* **Tests automáticos** de los sistemas principales, ejecutables desde la línea de comandos: `CastorEngine.exe --test-formats`, `--test-resources`, `--test-meta` y `--test-octree`.
 
 ---
 
@@ -103,6 +106,7 @@ Mientras se está en Play la barra de menú se tiñe de color, no se puede guard
 * **Formatos propios** (`src/Resources/`): `.cmesh` (vértices, normales, UVs e índices), `.ctex` (RGBA8 + opciones de muestreo) y `.cmodel` (manifiesto con mallas, texturas y jerarquía). Todos llevan cabecera con *magic* y versión.
 * **`.meta` y `/Library`** (`ModuleResources`): cada asset tiene un UUID persistente en su `.meta`, y las sub-mallas de un modelo también. Al arrancar se comparan las marcas de tiempo y solo se recompila lo que ha cambiado.
 * **Octree** (`src/Scene/Octree.*`): se subdivide por número máximo de objetos y profundidad máxima. Se usa para el frustum culling (`ModuleRender`) y para el picking (`ModuleScene::CastRay`, con test rayo-AABB y después rayo-triángulo Möller-Trumbore).
+* **Cámara del editor**: es un GameObject propio (fuera de la escena) con `ComponentTransform` + `CameraComponent`; `ModuleCamera` solo traduce la entrada del usuario a ese transform.
 * **StreetEnvironment**: el FBX original está en `Assets/StreetEnvironment/` junto con sus texturas. Las rutas de textura del FBX apuntan al equipo del autor, así que el importador busca cada textura por nombre junto al modelo.
 
 ---
@@ -110,18 +114,32 @@ Mientras se está en Play la barra de menú se tiñe de color, no se puede guard
 ## 🛠️ Compilación
 
 ### Requisitos
-* **Visual Studio 2022** (o superior) con *Desarrollo para escritorio con C++* (MSVC con C++20).
-* **CMake** 3.20 o superior.
-* **[vcpkg](https://github.com/microsoft/vcpkg)** en modo manifiesto (`vcpkg.json`). Las dependencias se descargan y compilan automáticamente.
+* **Visual Studio 2022** (o 2026) con *Desarrollo para escritorio con C++* (MSVC con C++20).
+* **CMake** 3.21 o superior.
+* **[vcpkg](https://github.com/microsoft/vcpkg)** con la variable de entorno **`VCPKG_ROOT`** apuntando a su carpeta. Las dependencias se instalan solas en modo manifiesto (`vcpkg.json`).
 
-### Script para Windows (`build.bat`)
-```bat
-.\build.bat
+### CMake Presets
+```powershell
+cmake --preset vs2022
+cmake --build --preset vs2022-release
 ```
-El ejecutable queda en `build\Release\CastorEngine.exe`. El motor usa la carpeta `Assets/` del directorio de trabajo (al depurar desde Visual Studio, la raíz del repositorio) o, si no existe, la que está junto al ejecutable.
+Presets disponibles: `vs2022`, `vs2026` y `ninja` (configuración) y `vs2022-debug`, `vs2022-release`, `vs2026-debug`, `vs2026-release` y `ninja-release` (compilación). Visual Studio también los detecta al abrir la carpeta del repositorio.
 
-### Build de la release (GitHub Actions)
-El workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) compila en Release en Windows y genera el zip con la estructura de la entrega (`CastorEngine/` con el `.exe`, las DLLs y `Assets/`, más `README.md`, `LICENCE.md` y `Licences/`). Se lanza a mano desde la pestaña *Actions* o al subir un tag `v*`.
+El ejecutable queda en `build\<preset>\Release\CastorEngine.exe`. El motor usa la carpeta `Assets/` del directorio de trabajo (al depurar desde Visual Studio, la raíz del repositorio) o, si no existe, la que está junto al ejecutable.
+
+### Build de entrega (zip)
+El zip de la entrega **no se monta a mano**: lo genera CMake con el target `package_release`.
+```powershell
+cmake --preset vs2022
+cmake --build --preset vs2022-package
+```
+Resultado: `dist/CastorEngine-v2.0.zip` (la versión se cambia con `-DCASTOR_VERSION=v2.1` al configurar). El target ([`cmake/PackageRelease.cmake`](cmake/PackageRelease.cmake)):
+* Se niega a empaquetar si no es **Release**.
+* Monta la estructura pedida: `Castor Engine vX.Y/` con `CastorEngine/` (`.exe`, DLLs y `Assets/`), `README.md`, `LICENCE.md` y `Licences/`.
+* Copia **solo las DLLs que el ejecutable necesita** (recorre sus dependencias), nunca restos de la carpeta de compilación.
+* No incluye `/Library` (se regenera al arrancar) ni `.pdb`, `.lib`, `.ini` o `.log`, y falla si el zip supera 200 MB.
+
+En GitHub, el workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) usa exactamente el mismo target y publica el zip en *Releases* (a mano desde la pestaña *Actions* o al subir un tag `v*`).
 
 ---
 
@@ -134,10 +152,12 @@ Todas las bibliotecas externas se distribuyen bajo licencias de código abierto 
 | **SDL3** | 3.2.x | Ventana, eventos, contexto OpenGL y entrada | zlib License | [libsdl.org](https://wiki.libsdl.org/SDL3) |
 | **OpenGL / GLAD** | 4.6 Core | API gráfica y cargador de funciones OpenGL | MIT / Public Domain | [glad.dav1d.de](https://glad.dav1d.de/) |
 | **Dear ImGui** | 1.91+ (Docking) | Interfaz del editor y ventanas acoplables | MIT License | [github.com/ocornut/imgui](https://github.com/ocornut/imgui) |
-| **Assimp** | 5.4.x | Importación de modelos y jerarquías 3D | BSD 3-Clause | [assimp.org](https://www.assimp.org/) |
+| **Assimp** | 6.0.x | Importación de modelos y jerarquías 3D | BSD 3-Clause | [assimp.org](https://www.assimp.org/) |
 | **DevIL** | 1.8.x | Carga y conversión de imágenes | LGPL v2.1 | [openil.sourceforge.net](https://openil.sourceforge.net/) |
 | **GLM** | 0.9.9.x | Álgebra lineal y transformaciones | Happy Bunny / MIT | [github.com/g-truc/glm](https://github.com/g-truc/glm) |
 | **nlohmann/json** | 3.x | Serialización de escenas en JSON | MIT License | [github.com/nlohmann/json](https://github.com/nlohmann/json) |
+
+Además, la build incluye las DLLs de las dependencias de Assimp (**zlib**, **minizip**, **kuba--/zip**, **poly2tri**, **pugixml**) y de DevIL (**libpng**, **libjpeg-turbo**, **LibTIFF**, **JasPer**, **Little CMS**, **liblzma**). Sus licencias también están en [`Licences/`](Licences/).
 
 ---
 

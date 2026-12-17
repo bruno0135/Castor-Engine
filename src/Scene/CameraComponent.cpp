@@ -4,7 +4,7 @@
 #include "Renderer/Shader.h"
 #include "Core/Application.h"
 #include "Modules/ModuleRender.h"
-#include "Core/Globals.h"
+#include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 #include <algorithm>
 
@@ -46,8 +46,9 @@ CameraComponent::CameraComponent(GameObject* owner)
 }
 
 CameraComponent::~CameraComponent() {
-    if (App && App->render && App->render->GetActiveCamera() == this) {
-        App->render->SetUseEditorCamera();
+    // El render guarda punteros a la camara activa y a la de culling: no pueden quedar colgando
+    if (App && App->render) {
+        App->render->ForgetCamera(this);
     }
 
     CleanGLBuffers();

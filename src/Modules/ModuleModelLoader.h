@@ -58,38 +58,16 @@ public:
     bool Init() override;
     bool CleanUp() override;
 
-    // Carga un modelo (FBX, OBJ... compilado a /Library, o un .cmodel / .cmesh) e instancia sus GameObjects
-    bool LoadModel(const std::string& filePath);
-
-    // Get the most recently loaded model
-    const std::shared_ptr<LoadedModel>& GetCurrentModel() const { return currentModel; }
-
-    // Get the root GameObject of the current model in the scene hierarchy
-    GameObject* GetModelGameObject() const { return currentModel ? currentModel->modelGameObject : nullptr; }
-
-    // Get all loaded models
-    const std::vector<std::shared_ptr<LoadedModel>>& GetLoadedModels() const { return loadedModels; }
+    // Carga un modelo (FBX, OBJ... compilado a /Library, o un .cmodel / .cmesh), instancia sus
+    // GameObjects bajo el root y devuelve el GameObject raiz creado (nullptr si falla).
+    // El modulo no se queda con nada: mallas y texturas las poseen los componentes.
+    GameObject* LoadModel(const std::string& filePath);
 
     // Library versions for logging and editor display
     const std::string& GetAssimpVersion() const { return assimpVersion; }
     const std::string& GetDevILVersion() const { return devilVersion; }
 
-    // Clear all loaded models and their scene GameObjects
-    void ClearModels();
-
-    // La escena se ha vaciado o recargado: los GameObjects de los modelos ya no existen
-    void ForgetSceneObjects();
-
-    // UV coordinates flipping
-    bool GetFlipUVs() const { return flipUVs; }
-    void SetFlipUVs(bool flip);
-
-    bool flipUVs = false;
-
 private:
-    std::shared_ptr<LoadedModel> currentModel = nullptr;
-    std::vector<std::shared_ptr<LoadedModel>> loadedModels;
-
     std::string assimpVersion;
     std::string devilVersion;
     bool isCleanedUp = false;

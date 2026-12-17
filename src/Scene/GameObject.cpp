@@ -5,19 +5,8 @@
 #include "Modules/ModuleScene.h"
 #include <algorithm>
 
-uint32_t GameObject::GenerateUniqueId() {
-    static uint32_t nextId = 1;
-    return nextId++;
-}
-
-GameObject::GameObject()
-    : id(GenerateUniqueId()), name("GameObject_" + std::to_string(id)), isActive(true), parent(nullptr) {
-    AddComponent<ComponentTransform>();
-}
-
 GameObject::GameObject(const std::string& name, GameObject* parent)
-    : id(GenerateUniqueId()), name(name.empty() ? ("GameObject_" + std::to_string(id)) : name),
-      isActive(true), parent(parent) {
+    : uid(Castor::UUID::Generate()), name(name.empty() ? "GameObject" : name), parent(parent) {
     AddComponent<ComponentTransform>();
 }
 
@@ -275,30 +264,26 @@ std::unique_ptr<GameObject> GameObject::RemoveChild(GameObject* child) {
     return nullptr;
 }
 
-std::unique_ptr<GameObject> GameObject::RemoveChild(uint32_t childId) {
-    auto it = std::find_if(children.begin(), children.end(),
-        [childId](const std::unique_ptr<GameObject>& ptr) {
-            return ptr && ptr->GetID() == childId;
-        });
-
-    if (it != children.end()) {
-        std::unique_ptr<GameObject> found = std::move(*it);
-        children.erase(it);
-        found->parent = nullptr;
-        if (auto* t = found->GetComponent<ComponentTransform>()) {
-            t->MarkDirty();
-        }
-        return found;
-    }
-    return nullptr;
-}
-
 bool GameObject::DeleteChild(GameObject* child) {
     return RemoveChild(child) != nullptr;
 }
 
-bool GameObject::DeleteChild(uint32_t childId) {
-    return RemoveChild(childId) != nullptr;
+bool GameObject::MoveChild(GameObject* child, int offset) {
+    auto it = std::find_if(children.begin(), children.end(),
+        [child](const std::unique_ptr<GameObject>& ptr) { return ptr.get() == child; });
+    if (it == children.end()) return false;
+
+    const int from = static_cast<int>(it - children.begin());
+    const int to = std::clamp(from + offset, 0, static_cast<int>(children.size()) - 1);
+    if (from == to) return false;
+
+    // rotate mueve el elemento sin cambiar el orden relativo del resto
+    if (to < from) {
+        std::rotate(children.begin() + to, children.begin() + from, children.begin() + from + 1);
+    } else {
+        std::rotate(children.begin() + from, children.begin() + from + 1, children.begin() + to + 1);
+    }
+    return true;
 }
 
 GameObject* GameObject::GetChild(size_t index) const {
@@ -321,28 +306,6 @@ GameObject* GameObject::FindChildByName(const std::string& childName, bool recur
         for (const auto& child : children) {
             if (child) {
                 GameObject* found = child->FindChildByName(childName, true);
-                if (found != nullptr) {
-                    return found;
-                }
-            }
-        }
-    }
-    return nullptr;
-}
-
-GameObject* GameObject::FindChildById(uint32_t childId, bool recursive) const {
-    // 1. Direct search
-    for (const auto& child : children) {
-        if (child && child->GetID() == childId) {
-            return child.get();
-        }
-    }
-
-    // 2. Recursive search
-    if (recursive) {
-        for (const auto& child : children) {
-            if (child) {
-                GameObject* found = child->FindChildById(childId, true);
                 if (found != nullptr) {
                     return found;
                 }

@@ -433,6 +433,12 @@ std::shared_ptr<Castor::ResourceTexture> ModuleResources::GetOrLoadTexture(const
     if (foundUID == Castor::INVALID_UID) {
         foundUID = FindUIDByLibraryPath(filePath);
     }
+    // Una imagen de /Assets aun sin importar se compila primero a .ctex: nunca se carga el PNG/TGA en runtime
+    if (foundUID == Castor::INVALID_UID &&
+        Castor::AssetMetaSerializer::DetectAssetType(filePath) == Castor::ResourceType::Texture &&
+        ImportAsset(filePath, false)) {
+        foundUID = FindUIDByPath(filePath);
+    }
     if (foundUID != Castor::INVALID_UID) {
         if (auto existing = GetTextureResource(foundUID)) {
             if (!existing->IsLoadedInMemory()) {

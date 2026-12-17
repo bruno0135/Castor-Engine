@@ -5,12 +5,12 @@
 #include "Scene/ComponentTexture.h"
 #include "Scene/CameraComponent.h"
 #include "Core/Application.h"
-#include "Core/Globals.h"
 #include "Modules/ModuleResources.h"
 #include "Resources/UUID.h"
 #include <filesystem>
 #include <fstream>
-#include <sstream>
+#include <functional>
+#include <unordered_map>
 
 using json = nlohmann::ordered_json;
 
@@ -30,6 +30,14 @@ namespace {
     glm::vec4 JsonToVec4(const json& j, const glm::vec4& fallback) {
         if (!j.is_array() || j.size() < 4) return fallback;
         return { j[0].get<float>(), j[1].get<float>(), j[2].get<float>(), j[3].get<float>() };
+    }
+
+    // Quaternion como [x, y, z, w]
+    json QuatToJson(const glm::quat& q) { return json::array({ q.x, q.y, q.z, q.w }); }
+
+    glm::quat JsonToQuat(const json& j) {
+        if (!j.is_array() || j.size() < 4) return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        return glm::quat(j[3].get<float>(), j[0].get<float>(), j[1].get<float>(), j[2].get<float>());
     }
 
     std::string UIDToJson(Castor::UID uid) {
@@ -84,7 +92,8 @@ namespace {
             { "type", "Transform" },
             { "active", t->IsActive() },
             { "position", Vec3ToJson(t->GetPosition()) },
-            { "rotation", Vec3ToJson(t->GetRotation()) }, // Euler XYZ en grados
+            { "rotation", QuatToJson(t->GetRotation()) },
+            { "eulerDegrees", Vec3ToJson(t->GetEulerAngles()) }, // solo para el Inspector
             { "scale", Vec3ToJson(t->GetScale()) }
         };
     }
@@ -229,7 +238,23 @@ namespace {
         ComponentTransform* t = go->GetTransform();
         if (!t) return;
         t->SetPosition(JsonToVec3(Value<json>(j, "position", json()), glm::vec3(0.0f)));
-        t->SetRotation(JsonToVec3(Value<json>(j, "rotation", json()), glm::vec3(0.0f)));
+
+        const json rotation = Value<json>(j, "rotation", json());
+        if (rotation.is_array() && rotation.size() == 3) {
+            // Escenas v1: rotacion en Euler XYZ (grados)
+            t->SetEulerAngles(JsonToVec3(rotation, glm::vec3(0.0f)));
+        } else {
+            t->SetRotation(JsonToQuat(rotation));
+            const json euler = Value<json>(j, "eulerDegrees", json());
+            // Los Euler guardados solo se usan si corresponden al mismo quaternion
+            if (euler.is_array()) {
+                const glm::vec3 deg = JsonToVec3(euler, glm::vec3(0.0f));
+                if (std::abs(glm::dot(ComponentTransform::EulerToQuat(deg), t->GetRotation())) > 0.9999f) {
+                    t->SetEulerAngles(deg);
+                }
+            }
+        }
+
         t->SetScale(JsonToVec3(Value<json>(j, "scale", json()), glm::vec3(1.0f)));
         t->SetActive(Value<bool>(j, "active", true));
     }
@@ -300,6 +325,8 @@ namespace {
 // -------------------------------------------------------------------------
 json SceneSerializer::SerializeGameObject(const GameObject* go) {
     json j;
+    j["uid"] = UIDToJson(go->GetUID());
+    j["parentUID"] = go->GetParent() ? UIDToJson(go->GetParent()->GetUID()) : std::string();
     j["name"] = go->GetName();
     j["active"] = go->IsActive();
     j["static"] = go->IsStatic();
@@ -321,16 +348,10 @@ json SceneSerializer::SerializeGameObject(const GameObject* go) {
         }
     }
     j["components"] = std::move(components);
-
-    json children = json::array();
-    for (const auto& child : go->GetChildren()) {
-        if (child) children.push_back(SerializeGameObject(child.get()));
-    }
-    j["children"] = std::move(children);
     return j;
 }
 
-void SceneSerializer::DeserializeGameObject(GameObject* go, const json& j) {
+void SceneSerializer::DeserializeComponents(GameObject* go, const json& j) {
     go->SetName(Value<std::string>(j, "name", go->GetName()));
     go->SetStatic(Value<bool>(j, "static", false));
 
@@ -344,26 +365,70 @@ void SceneSerializer::DeserializeGameObject(GameObject* go, const json& j) {
             else LOG("[SceneSerializer] Warning: unknown component type '{}' on '{}'", type, go->GetName());
         }
     }
+    go->SetActive(Value<bool>(j, "active", true));
+}
 
-    if (j.contains("children") && j["children"].is_array()) {
-        for (const json& childJson : j["children"]) {
-            GameObject* child = go->CreateChild(Value<std::string>(childJson, "name", "GameObject"));
-            if (child) DeserializeGameObject(child, childJson);
-        }
+bool SceneSerializer::DeserializeFlatList(GameObject* root, const json& list) {
+    if (!list.is_array() || list.empty()) {
+        LOG("[SceneSerializer] Error: scene has no GameObjects.");
+        return false;
     }
 
-    // Se aplica al final para que los hijos ya existan (SetActive puede propagarse)
-    go->SetActive(Value<bool>(j, "active", true));
+    // Los padres siempre se guardan antes que sus hijos (recorrido en preorden),
+    // pero se resuelve por UID con un mapa para no depender de ello del todo.
+    std::unordered_map<Castor::UID, GameObject*> byUID;
+    for (const json& goJson : list) {
+        const Castor::UID uid = JsonToUID(goJson, "uid");
+        const Castor::UID parentUID = JsonToUID(goJson, "parentUID");
+
+        GameObject* go = nullptr;
+        if (parentUID == Castor::INVALID_UID) {
+            go = root; // el root de la escena
+        } else {
+            auto it = byUID.find(parentUID);
+            GameObject* parent = (it != byUID.end()) ? it->second : root;
+            if (it == byUID.end()) {
+                LOG("[SceneSerializer] Warning: parent of '{}' not found, attached to the root.",
+                    Value<std::string>(goJson, "name", "?"));
+            }
+            go = parent->CreateChild(Value<std::string>(goJson, "name", "GameObject"));
+        }
+
+        if (uid != Castor::INVALID_UID && !byUID.contains(uid)) {
+            go->SetUID(uid);
+        }
+        byUID[go->GetUID()] = go;
+        DeserializeComponents(go, goJson);
+    }
+    return true;
+}
+
+void SceneSerializer::DeserializeNestedV1(GameObject* go, const json& j) {
+    DeserializeComponents(go, j);
+    if (j.contains("children") && j["children"].is_array()) {
+        for (const json& childJson : j["children"]) {
+            DeserializeNestedV1(go->CreateChild(Value<std::string>(childJson, "name", "GameObject")), childJson);
+        }
+    }
 }
 
 // -------------------------------------------------------------------------
 // Escena
 // -------------------------------------------------------------------------
 json SceneSerializer::SerializeScene(const GameObject* root) {
+    json list = json::array();
+    std::function<void(const GameObject*)> collect = [&](const GameObject* go) {
+        list.push_back(SerializeGameObject(go));
+        for (const auto& child : go->GetChildren()) {
+            collect(child.get());
+        }
+    };
+    if (root) collect(root);
+
     json scene;
     scene["format"] = FORMAT_NAME;
     scene["version"] = FORMAT_VERSION;
-    scene["root"] = root ? SerializeGameObject(root) : json();
+    scene["gameObjects"] = std::move(list);
     return scene;
 }
 
@@ -379,7 +444,8 @@ bool SceneSerializer::DeserializeScene(GameObject* root, const json& sceneJson) 
         LOG("[SceneSerializer] Error: scene version {} is newer than supported version {}.", version, FORMAT_VERSION);
         return false;
     }
-    if (!sceneJson.contains("root") || !sceneJson["root"].is_object()) {
+    const bool isV1 = version < 2;
+    if (isV1 && (!sceneJson.contains("root") || !sceneJson["root"].is_object())) {
         LOG("[SceneSerializer] Error: scene has no root GameObject.");
         return false;
     }
@@ -395,8 +461,11 @@ bool SceneSerializer::DeserializeScene(GameObject* root, const json& sceneJson) 
     }
     for (Component* comp : extra) root->RemoveComponent(comp);
 
-    DeserializeGameObject(root, sceneJson["root"]);
-    return true;
+    if (isV1) {
+        DeserializeNestedV1(root, sceneJson["root"]);
+        return true;
+    }
+    return DeserializeFlatList(root, Value<json>(sceneJson, "gameObjects", json()));
 }
 
 std::string SceneSerializer::SaveToString(const GameObject* root) {

@@ -112,12 +112,6 @@ bool ComponentTexture::LoadTexture(const std::string& filePath) {
             return true;
         }
     }
-
-    auto tex = TextureLoader::LoadTexture(filePath);
-    if (tex && tex->IsValid()) {
-        SetTexture(tex);
-        return true;
-    }
     LOG("[ComponentTexture] ERROR: Failed to load texture from '{}'", filePath);
     return false;
 }

@@ -74,9 +74,12 @@ public:
     bool DidLastRayUseOctree() const { return lastRayUsedOctree; }
     void DrawDebugRay(const glm::mat4& view, const glm::mat4& projection) const;
 
-    // Queue deferred operations to prevent modifying hierarchy during traversal
+    // Operaciones diferidas: la UI las pide mientras recorre la jerarquia y se aplican
+    // al final del frame, cuando nadie esta iterando sobre hijos o componentes
     void QueueReparent(GameObject* child, GameObject* newParent);
     void QueueDestroy(GameObject* go);
+    void QueueRemoveComponent(class Component* component);
+    void QueueMoveAmongSiblings(GameObject* go, int offset); // -1 = subir, +1 = bajar
     void ProcessDeferredActions();
 
     // --- Scene serialization (JSON .scene files) ---
@@ -110,13 +113,20 @@ public:
     bool IsInPlayMode() const { return playState != PlayState::Stopped; }
     bool IsPaused() const { return playState == PlayState::Paused; }
 
-    // Reloj de juego: solo avanza mientras se simula
+    // Reloj de juego: solo avanza mientras se simula, escalado por timeScale
     float GetGameTime() const { return gameTime; }
     float GetGameDeltaTime() const { return gameDeltaTime; }
-    float GetRealDeltaTime() const { return realDeltaTime; }
     uint64_t GetGameFrameCount() const { return gameFrameCount; }
-    float timeScale = 1.0f;
+    float GetTimeScale() const { return timeScale; }
+    void SetTimeScale(float scale); // se limita a [MIN_TIME_SCALE, MAX_TIME_SCALE]
+    static constexpr float MIN_TIME_SCALE = 0.0f;
+    static constexpr float MAX_TIME_SCALE = 4.0f;
     static constexpr float STEP_DELTA_TIME = 1.0f / 60.0f;
+
+    // Reloj real: avanza siempre desde que arranca el motor
+    float GetRealTimeSinceStartup() const { return realTimeSinceStartup; }
+    float GetRealDeltaTime() const { return realDeltaTime; }
+    uint64_t GetRealFrameCount() const { return realFrameCount; }
     static std::string MakeScenePath(const std::string& sceneName);
     static std::vector<std::string> ListSceneFiles();
 
@@ -127,6 +137,7 @@ private:
     void ResetSceneReferences();
     void LoadStartupScene();
     void FocusEditorCameraOnScene();
+    GameObject* FindByUID(GameObject* node, uint64_t uid) const;
 
     enum class PlayRequest { None, Play, Pause, Resume, Step, Stop };
     void ProcessPlayRequest();
@@ -147,6 +158,12 @@ private:
     };
     std::vector<ReparentRequest> pendingReparents;
     std::vector<GameObject*> pendingDestroys;
+    std::vector<class Component*> pendingComponentRemovals;
+    struct MoveRequest {
+        GameObject* go = nullptr;
+        int offset = 0;
+    };
+    std::vector<MoveRequest> pendingMoves;
     bool isCleanedUp = false;
     bool isBulkLoading = false;
 
@@ -159,10 +176,13 @@ private:
     PlayRequest pendingPlayRequest = PlayRequest::None;
     bool stepRequested = false;
     std::string playSnapshot;        // Escena en memoria antes de pulsar Play
+    float timeScale = 1.0f;
     float gameTime = 0.0f;
     float gameDeltaTime = 0.0f;
-    float realDeltaTime = 0.0f;
     uint64_t gameFrameCount = 0;
+    float realTimeSinceStartup = 0.0f;
+    float realDeltaTime = 0.0f;
+    uint64_t realFrameCount = 0;
     uint64_t lastFrameTicks = 0;
 
     // Last raycast selection data

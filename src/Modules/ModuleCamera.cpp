@@ -1,26 +1,70 @@
-#include "Modules/ModuleRender.h"
-#include "Modules/ModuleModelLoader.h"
-#include "Scene/ComponentMesh.h"
-#include <imgui.h>
-#include <functional>
 #include "ModuleCamera.h"
 #include "Core/Application.h"
 #include "Modules/ModuleInput.h"
+#include "Modules/ModuleRender.h"
 #include "Scene/GameObject.h"
 #include "Scene/ComponentTransform.h"
+#include "Scene/CameraComponent.h"
+#include <imgui.h>
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>
 
-ModuleCamera::ModuleCamera() {
-    Reset();
+namespace {
+    constexpr glm::vec3 WORLD_UP{0.0f, 1.0f, 0.0f};
+    constexpr float EDITOR_FAR_PLANE = 1000.0f;
+}
+
+ModuleCamera::ModuleCamera() = default;
+
+ModuleCamera::~ModuleCamera() {
+    CleanUp();
 }
 
 bool ModuleCamera::Init() {
-    LOG("Initializing Camera Module with Unity-like controls...");
+    LOG("Initializing editor camera (CameraComponent)...");
+
+    // GameObject propio de la camara del editor: no cuelga del root, asi que no se
+    // ve en la jerarquia, no se serializa y no participa en el picking.
+    cameraObject = std::make_unique<GameObject>("EditorCamera");
+    camera = cameraObject->AddComponent<CameraComponent>();
+    camera->SetFarPlane(EDITOR_FAR_PLANE);
+    camera->showFrustum = false;
+
     Reset();
     lastTicks = SDL_GetTicks();
     return true;
+}
+
+bool ModuleCamera::CleanUp() {
+    camera = nullptr;
+    cameraObject.reset();
+    return true;
+}
+
+void ModuleCamera::ApplyToTransform() {
+    if (!cameraObject) return;
+    const glm::vec3 forward = target - position;
+    if (glm::length(forward) < 1e-5f) return;
+    ComponentTransform* t = cameraObject->GetTransform();
+    t->SetPosition(position);
+    t->SetRotation(glm::quatLookAt(glm::normalize(forward), WORLD_UP));
+}
+
+void ModuleCamera::UpdateAnglesFromDirection() {
+    glm::vec3 offset = position - target;
+    distance = std::max(glm::length(offset), 0.5f);
+    offset /= distance;
+    pitch = glm::degrees(std::asin(std::clamp(offset.y, -1.0f, 1.0f)));
+    yaw = glm::degrees(std::atan2(offset.x, offset.z));
+}
+
+void ModuleCamera::SetLookAt(const glm::vec3& pos, const glm::vec3& lookAt) {
+    position = pos;
+    target = lookAt;
+    isTransitioning = false;
+    UpdateAnglesFromDirection();
+    ApplyToTransform();
 }
 
 void ModuleCamera::Reset() {
@@ -28,65 +72,54 @@ void ModuleCamera::Reset() {
     distance = 7.0f;
     yaw = 45.0f;
     pitch = 25.0f;
-    fov = 60.0f;
-    nearPlane = 0.1f;
-    farPlane = 1000.0f;
-    up = glm::vec3(0.0f, 1.0f, 0.0f);
-
+    if (camera) {
+        camera->SetFOV(60.0f);
+        camera->SetNearPlane(0.1f);
+        camera->SetFarPlane(EDITOR_FAR_PLANE);
+    }
     Orbit(0.0f, 0.0f);
 }
 
 void ModuleCamera::Orbit(float deltaYaw, float deltaPitch) {
     yaw += deltaYaw;
-    pitch += deltaPitch;
+    pitch = std::clamp(pitch + deltaPitch, -89.0f, 89.0f);
 
-    pitch = std::clamp(pitch, -89.0f, 89.0f);
-
-    float radYaw = glm::radians(yaw);
-    float radPitch = glm::radians(pitch);
-
-    glm::vec3 offset;
-    offset.x = distance * std::cos(radPitch) * std::sin(radYaw);
-    offset.y = distance * std::sin(radPitch);
-    offset.z = distance * std::cos(radPitch) * std::cos(radYaw);
-
+    const float radYaw = glm::radians(yaw);
+    const float radPitch = glm::radians(pitch);
+    const glm::vec3 offset(distance * std::cos(radPitch) * std::sin(radYaw),
+                           distance * std::sin(radPitch),
+                           distance * std::cos(radPitch) * std::cos(radYaw));
     position = target + offset;
+    ApplyToTransform();
 }
 
 void ModuleCamera::FreeLook(float deltaYaw, float deltaPitch) {
-    // En Free Look (FPS), la posición de la cámara es el pivote y rota la vista
+    // En Free Look la posicion es el pivote y lo que gira es la direccion de la vista
     yaw -= deltaYaw;
-    pitch -= deltaPitch;
+    pitch = std::clamp(pitch - deltaPitch, -89.0f, 89.0f);
 
-    pitch = std::clamp(pitch, -89.0f, 89.0f);
-
-    float radYaw = glm::radians(yaw);
-    float radPitch = glm::radians(pitch);
-
-    glm::vec3 offset;
-    offset.x = distance * std::cos(radPitch) * std::sin(radYaw);
-    offset.y = distance * std::sin(radPitch);
-    offset.z = distance * std::cos(radPitch) * std::cos(radYaw);
-
+    const float radYaw = glm::radians(yaw);
+    const float radPitch = glm::radians(pitch);
+    const glm::vec3 offset(distance * std::cos(radPitch) * std::sin(radYaw),
+                           distance * std::sin(radPitch),
+                           distance * std::cos(radPitch) * std::cos(radYaw));
     target = position - offset;
+    ApplyToTransform();
 }
 
 void ModuleCamera::Zoom(float deltaDistance) {
-    distance -= deltaDistance;
-    if (distance < 0.5f) distance = 0.5f;
-    if (distance > 200.0f) distance = 200.0f;
-
+    distance = std::clamp(distance - deltaDistance, 0.5f, 200.0f);
     Orbit(0.0f, 0.0f);
 }
 
 void ModuleCamera::Pan(float deltaX, float deltaY) {
-    glm::vec3 forward = glm::normalize(target - position);
-    glm::vec3 right = glm::normalize(glm::cross(forward, up));
-    glm::vec3 camUp = glm::normalize(glm::cross(right, forward));
-
-    glm::vec3 panDelta = (-right * deltaX * (distance * 0.003f)) + (camUp * deltaY * (distance * 0.003f));
+    if (!cameraObject) return;
+    const ComponentTransform* t = cameraObject->GetTransform();
+    const float factor = distance * 0.003f;
+    const glm::vec3 panDelta = (-t->GetRight() * deltaX * factor) + (t->GetUp() * deltaY * factor);
     target += panDelta;
     position += panDelta;
+    ApplyToTransform();
 }
 
 void ModuleCamera::Focus(const glm::vec3& focusTarget, float focusDistance, bool smooth) {
@@ -100,119 +133,80 @@ void ModuleCamera::Focus(const glm::vec3& focusTarget, float focusDistance, bool
 
     startTarget = target;
     destTarget = focusTarget;
-
     startDistance = distance;
     destDistance = focusDistance;
-
     startPitch = pitch;
     destPitch = std::clamp(pitch, 15.0f, 40.0f);
 
     transitionTimer = 0.0f;
-    transitionDuration = 0.45f;
     isTransitioning = true;
 }
 
 void ModuleCamera::FocusOnSelected(bool smooth) {
-    GameObject* selected = App ? App->GetSelectedGameObject() : nullptr;
+    GameObject* selected = App->GetSelectedGameObject();
+    GameObject* targetGO = selected ? selected : App->GetRootGameObject();
 
-    if (!selected && App && App->modelLoader && App->modelLoader->GetModelGameObject()) {
-        selected = App->modelLoader->GetModelGameObject();
-    }
-
-    glm::mat4 baseMat = glm::mat4(1.0f);
-    if (App && App->render) {
-        baseMat = glm::translate(glm::mat4(1.0f), App->render->modelPosition);
-        baseMat = glm::rotate(baseMat, glm::radians(App->render->modelRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
-        baseMat = glm::rotate(baseMat, glm::radians(App->render->modelRotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
-        baseMat = glm::rotate(baseMat, glm::radians(App->render->modelRotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
-        baseMat = glm::scale(baseMat, App->render->modelScale);
-    }
-
-    AABB totalBounds;
-    GameObject* targetGO = selected ? selected : (App ? App->GetRootGameObject() : nullptr);
-    if (targetGO) {
-        totalBounds = targetGO->GetGlobalAABB();
-        if (totalBounds.IsValid() && baseMat != glm::mat4(1.0f)) {
-            totalBounds = totalBounds.GetTransformed(baseMat);
-        }
-    }
-
+    const AABB bounds = targetGO ? targetGO->GetGlobalAABB() : AABB();
     glm::vec3 focusCenter(0.0f, 1.0f, 0.0f);
-    float focusDist = 5.0f;
+    float focusDist = 6.0f;
 
-    if (totalBounds.IsValid()) {
-        focusCenter = totalBounds.GetCenter();
-        glm::vec3 size = totalBounds.GetSize();
-        float radius = glm::length(size) * 0.5f;
+    if (bounds.IsValid()) {
+        focusCenter = bounds.GetCenter();
+        float radius = glm::length(bounds.GetSize()) * 0.5f;
         if (radius < 0.2f) radius = 1.0f;
 
-        float halfFovRad = glm::radians(fov * 0.5f);
-        focusDist = (radius / std::sin(halfFovRad)) * 1.25f;
-        focusDist = std::clamp(focusDist, 1.5f, 100.0f);
-
-        std::string objName = selected ? selected->GetName() : "Scene";
-        LOG("[Camera] Focus: Centering on '{}' [Pos: ({:.2f}, {:.2f}, {:.2f}), Dist: {:.2f}]",
-            objName, focusCenter.x, focusCenter.y, focusCenter.z, focusDist);
-    } else {
-        if (App && App->render) {
-            focusCenter = App->render->modelPosition;
-            focusDist = 6.0f;
-        }
-        LOG("[Camera] Focus: Fallback on center [Pos: ({:.2f}, {:.2f}, {:.2f}), Dist: {:.2f}]",
-            focusCenter.x, focusCenter.y, focusCenter.z, focusDist);
+        // Distancia a la que una esfera de ese radio cabe en el FOV vertical
+        const float halfFovRad = glm::radians(camera ? camera->GetFOV() * 0.5f : 30.0f);
+        focusDist = std::clamp((radius / std::sin(halfFovRad)) * 1.25f, 1.5f, 100.0f);
+    } else if (selected && selected->GetTransform()) {
+        focusCenter = selected->GetTransform()->GetGlobalPosition();
     }
 
+    LOG("[Camera] Focus on '{}' ({:.2f}, {:.2f}, {:.2f}), dist {:.2f}",
+        selected ? selected->GetName() : "Scene", focusCenter.x, focusCenter.y, focusCenter.z, focusDist);
     Focus(focusCenter, focusDist, smooth);
 }
 
 UpdateStatus ModuleCamera::Update() {
-    uint64_t currentTicks = SDL_GetTicks();
-    float dt = (lastTicks > 0) ? (currentTicks - lastTicks) / 1000.0f : (1.0f / 60.0f);
+    const uint64_t currentTicks = SDL_GetTicks();
+    float dt = (currentTicks - lastTicks) / 1000.0f;
     lastTicks = currentTicks;
-    if (dt > 0.1f) dt = 0.1f; // Evitar saltos de frame
+    if (dt > 0.1f) dt = 0.1f; // Evitar saltos tras un frame muy largo
 
-    if (!App || !App->input) return UPDATE_CONTINUE;
+    if (!App->input || !camera) return UPDATE_CONTINUE;
 
-    // If viewing through an active scene CameraComponent in the viewport, don't update free editor camera
+    // Si el viewport muestra una camara de la escena, la camara del editor no se mueve
     if (App->render && !App->render->IsUsingEditorCamera()) {
         return UPDATE_CONTINUE;
     }
 
-    bool rightMouseDown  = App->input->IsMouseButtonDown(3);
-    bool leftMouseDown   = App->input->IsMouseButtonDown(1);
-    bool middleMouseDown = App->input->IsMouseButtonDown(2);
-    bool altDown   = App->input->IsKeyDown(SDL_SCANCODE_LALT)   || App->input->IsKeyDown(SDL_SCANCODE_RALT);
-    bool shiftDown = App->input->IsKeyDown(SDL_SCANCODE_LSHIFT) || App->input->IsKeyDown(SDL_SCANCODE_RSHIFT);
+    const bool rightMouseDown  = App->input->IsMouseButtonDown(3);
+    const bool leftMouseDown   = App->input->IsMouseButtonDown(1);
+    const bool middleMouseDown = App->input->IsMouseButtonDown(2);
+    const bool altDown   = App->input->IsKeyDown(SDL_SCANCODE_LALT)   || App->input->IsKeyDown(SDL_SCANCODE_RALT);
+    const bool shiftDown = App->input->IsKeyDown(SDL_SCANCODE_LSHIFT) || App->input->IsKeyDown(SDL_SCANCODE_RSHIFT);
 
-    glm::vec2 mouseDelta = App->input->GetMouseDelta();
-    float wheel = App->input->GetMouseWheel();
+    const glm::vec2 mouseDelta = App->input->GetMouseDelta();
+    const float wheel = App->input->GetMouseWheel();
 
-    // Tecla 'F' para Focus 
-    bool fPressed = App->input->IsKeyPressed(SDL_SCANCODE_F) ||
-                    (ImGui::GetCurrentContext() != nullptr && ImGui::IsKeyPressed(ImGuiKey_F, false));
-    bool isTyping = (ImGui::GetCurrentContext() != nullptr) && ImGui::GetIO().WantTextInput;
-
-    if (fPressed && !isTyping) {
-        LOG("[Camera] 'F' key pressed -> focusing on target");
+    const bool isTyping = ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput;
+    if (App->input->IsKeyPressed(SDL_SCANCODE_F) && !isTyping) {
         FocusOnSelected(true);
     }
 
-    // Cancelar transición suave si el usuario interacciona manualmente con la cámara
+    // Cancelar la transicion suave si el usuario mueve la camara a mano
     if (isFreeLooking || isOrbiting || isPanning || (viewportHovered && wheel != 0.0f)) {
         isTransitioning = false;
     }
 
-    // Procesar animación suave de enfoque
     if (isTransitioning) {
         transitionTimer += dt;
-        float t = std::clamp(transitionTimer / transitionDuration, 0.0f, 1.0f);
-        // SmoothStep: 3t^2 - 2t^3
-        float smoothT = t * t * (3.0f - 2.0f * t);
+        const float t = std::clamp(transitionTimer / transitionDuration, 0.0f, 1.0f);
+        const float smoothT = t * t * (3.0f - 2.0f * t); // smoothstep
 
         target = glm::mix(startTarget, destTarget, smoothT);
         distance = glm::mix(startDistance, destDistance, smoothT);
         pitch = glm::mix(startPitch, destPitch, smoothT);
-
         Orbit(0.0f, 0.0f);
 
         if (t >= 1.0f) {
@@ -220,21 +214,20 @@ UpdateStatus ModuleCamera::Update() {
         }
     }
 
-    // 1. Rueda del ratón: Zoom in / zoom out hacia el objetivo (si el ratón está sobre el viewport)
+    // Rueda: zoom hacia el objetivo (solo con el raton sobre el viewport)
     if (viewportHovered && wheel != 0.0f) {
         Zoom(wheel * zoomSpeed);
     }
 
-    // 2. Gestionar inicio de interacción (debe iniciarse con el cursor sobre el viewport)
+    // Las interacciones empiezan con el cursor sobre el viewport...
     if (viewportHovered) {
         if (rightMouseDown && !isOrbiting && !isPanning) {
             isFreeLooking = true;
         }
         if (altDown && leftMouseDown && !isFreeLooking && !isPanning) {
             isOrbiting = true;
-            // Si hay un GameObject seleccionado, orbitar alrededor de él
-            if (App->GetSelectedGameObject()) {
-                target = App->GetSelectedGameObject()->GetTransform()->GetGlobalPosition();
+            if (GameObject* selected = App->GetSelectedGameObject()) {
+                target = selected->GetTransform()->GetGlobalPosition();
                 distance = std::clamp(glm::length(position - target), 1.0f, 100.0f);
             }
         }
@@ -243,53 +236,38 @@ UpdateStatus ModuleCamera::Update() {
         }
     }
 
-    // Mantener la interacción activa mientras el botón permanezca pulsado
+    // ...y siguen mientras el boton este pulsado
     if (isFreeLooking && !rightMouseDown) isFreeLooking = false;
     if (isOrbiting && (!leftMouseDown || !altDown)) isOrbiting = false;
     if (isPanning && !middleMouseDown) isPanning = false;
 
-    // 3. Botón derecho mantenido: Modo primera persona (Free Look + Vuelo 3D con WASD)
     if (isFreeLooking) {
-        // Free look con el ratón
         if (mouseDelta.x != 0.0f || mouseDelta.y != 0.0f) {
             FreeLook(mouseDelta.x * mouseSensitivity, mouseDelta.y * mouseSensitivity);
         }
 
-        // Vuelo 3D con teclado (WASD + QE)
-        glm::vec3 forward = glm::normalize(target - position);
-        glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
-        glm::vec3 worldUp = glm::vec3(0.0f, 1.0f, 0.0f);
-
+        // Vuelo con WASD + QE (Shift duplica la velocidad)
+        const ComponentTransform* t = cameraObject->GetTransform();
         glm::vec3 moveDir(0.0f);
-        if (App->input->IsKeyDown(SDL_SCANCODE_W)) moveDir += forward;
-        if (App->input->IsKeyDown(SDL_SCANCODE_S)) moveDir -= forward;
-        if (App->input->IsKeyDown(SDL_SCANCODE_D)) moveDir += right;
-        if (App->input->IsKeyDown(SDL_SCANCODE_A)) moveDir -= right;
-        if (App->input->IsKeyDown(SDL_SCANCODE_E)) moveDir += worldUp; // Subir
-        if (App->input->IsKeyDown(SDL_SCANCODE_Q)) moveDir -= worldUp; // Bajar
+        if (App->input->IsKeyDown(SDL_SCANCODE_W)) moveDir += t->GetForward();
+        if (App->input->IsKeyDown(SDL_SCANCODE_S)) moveDir -= t->GetForward();
+        if (App->input->IsKeyDown(SDL_SCANCODE_D)) moveDir += t->GetRight();
+        if (App->input->IsKeyDown(SDL_SCANCODE_A)) moveDir -= t->GetRight();
+        if (App->input->IsKeyDown(SDL_SCANCODE_E)) moveDir += WORLD_UP;
+        if (App->input->IsKeyDown(SDL_SCANCODE_Q)) moveDir -= WORLD_UP;
 
         if (glm::length(moveDir) > 0.001f) {
-            moveDir = glm::normalize(moveDir);
-
-            // Tecla SHIFT mantenida: duplica la velocidad de movimiento de la cámara durante el vuelo
-            float currentSpeed = moveSpeed;
-            if (shiftDown) {
-                currentSpeed *= 2.0f;
-            }
-
-            glm::vec3 deltaMove = moveDir * (currentSpeed * dt);
+            const float speed = shiftDown ? moveSpeed * 2.0f : moveSpeed;
+            const glm::vec3 deltaMove = glm::normalize(moveDir) * (speed * dt);
             position += deltaMove;
             target += deltaMove;
+            ApplyToTransform();
         }
-    }
-    // 4. Alt + Clic izquierdo mantenido: Orbitar la cámara alrededor del objetivo
-    else if (isOrbiting) {
+    } else if (isOrbiting) {
         if (mouseDelta.x != 0.0f || mouseDelta.y != 0.0f) {
             Orbit(mouseDelta.x * orbitSensitivity, -mouseDelta.y * orbitSensitivity);
         }
-    }
-    // 5. Botón central: Panorámica (Pan)
-    else if (isPanning) {
+    } else if (isPanning) {
         if (mouseDelta.x != 0.0f || mouseDelta.y != 0.0f) {
             Pan(mouseDelta.x, mouseDelta.y);
         }
@@ -299,30 +277,25 @@ UpdateStatus ModuleCamera::Update() {
 }
 
 glm::mat4 ModuleCamera::GetViewMatrix() const {
-    return glm::lookAt(position, target, up);
+    return camera ? camera->GetViewMatrix() : glm::mat4(1.0f);
 }
 
 glm::mat4 ModuleCamera::GetProjectionMatrix() const {
-    return glm::perspective(glm::radians(fov), aspectRatio, nearPlane, farPlane);
+    return camera ? camera->GetProjectionMatrix() : glm::mat4(1.0f);
+}
+
+Frustum ModuleCamera::GetFrustum() const {
+    return camera ? camera->GetFrustum() : Frustum();
 }
 
 Ray ModuleCamera::CastRayFromScreen(float ndcX, float ndcY) const {
-    glm::mat4 invVP = glm::inverse(GetProjectionMatrix() * GetViewMatrix());
+    return camera ? camera->CastRay(ndcX, ndcY) : Ray();
+}
 
-    glm::vec4 nearPointNDC(ndcX, ndcY, -1.0f, 1.0f);
-    glm::vec4 nearPointWorld = invVP * nearPointNDC;
-    if (std::abs(nearPointWorld.w) > 1e-7f) {
-        nearPointWorld /= nearPointWorld.w;
-    }
+void ModuleCamera::SetAspectRatio(float aspect) {
+    if (camera) camera->SetAspectRatio(aspect);
+}
 
-    glm::vec4 farPointNDC(ndcX, ndcY, 1.0f, 1.0f);
-    glm::vec4 farPointWorld = invVP * farPointNDC;
-    if (std::abs(farPointWorld.w) > 1e-7f) {
-        farPointWorld /= farPointWorld.w;
-    }
-
-    glm::vec3 rayOrigin = glm::vec3(nearPointWorld);
-    glm::vec3 rayDir = glm::normalize(glm::vec3(farPointWorld - nearPointWorld));
-
-    return Ray(rayOrigin, rayDir);
+float ModuleCamera::GetAspectRatio() const {
+    return camera ? camera->GetAspectRatio() : 16.0f / 9.0f;
 }

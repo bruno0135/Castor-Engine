@@ -25,14 +25,16 @@ public:
     glm::vec2 GetMouseDelta() const { return mouseDelta; }
     float GetMouseWheel() const { return mouseWheel; }
 
-private:
-    void ProcessDroppedFiles();
+    // Archivos soltados sobre la ventana desde el explorador (solo el frame en que acaba el arrastre)
+    const std::vector<std::string>& GetDroppedFiles() const { return droppedFiles; }
 
+private:
     glm::vec2 mousePos{0.0f, 0.0f};
     glm::vec2 mouseDelta{0.0f, 0.0f};
     float mouseWheel = 0.0f;
     std::vector<bool> prevKeyboardState;
     std::vector<bool> currentKeyboardState;
     std::vector<std::string> pendingDroppedFiles;
+    std::vector<std::string> droppedFiles;
     bool dropSessionActive = false;
 };

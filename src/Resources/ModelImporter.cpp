@@ -860,6 +860,15 @@ namespace Castor {
         const double elapsedMs = std::chrono::duration<double, std::milli>(endTime - startTime).count();
         LOG("[ModelImporter] Loaded custom binary model '{}' in {:.2f} ms (No Assimp/DevIL! Meshes: {}, Textures: {}, Verts: {})",
             model->name, elapsedMs, model->meshes.size(), model->textures.size(), model->totalVertices);
+
+        // Una vez instanciado, los dueños de mallas y texturas son los componentes (via
+        // ModuleResources y su contador de referencias). Si el LoadedModel guardara aqui
+        // otro shared_ptr, la memoria no se liberaria al borrar los GameObjects.
+        if (instantiateInScene) {
+            model->meshes.clear();
+            model->textures.clear();
+            model->diffuseTexture.reset();
+        }
         return model;
     }
 

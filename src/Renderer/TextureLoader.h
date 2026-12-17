@@ -15,9 +15,6 @@ public:
     // Clean up cached textures and shut down DevIL
     static void CleanUp();
 
-    // Load an image file (PNG, DDS, TGA, JPG, BMP) via DevIL into an OpenGL texture
-    static std::shared_ptr<Texture> LoadTexture(const std::string& filePath);
-
     // Generate procedural black-and-white checkerboard texture in CPU and upload to GPU
     static std::shared_ptr<Texture> CreateCheckerboardTexture(int width = 128, int height = 128, int checkSize = 16);
 

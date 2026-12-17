@@ -5,26 +5,29 @@
 
 class GameObject;
 
-// Guarda y carga la escena (arbol de GameObjects + componentes) en formato JSON.
+// Guarda y carga la escena (GameObjects + componentes) en formato JSON.
 //
-// Formato del archivo (.scene):
+// Formato del archivo (.scene), version 2: lista plana de GameObjects en la que
+// cada uno guarda su UID y el de su padre. El primero es el root (sin padre).
 // {
 //   "format": "CastorScene",
-//   "version": 1,
-//   "root": {
-//     "name": "Scene", "active": true, "static": false,
-//     "components": [ { "type": "Transform", ... }, { "type": "Mesh", ... }, ... ],
-//     "children":   [ { ...GameObject... }, ... ]
-//   }
+//   "version": 2,
+//   "gameObjects": [
+//     { "uid": "A1B2...", "parentUID": "", "name": "Scene", "active": true, "static": false,
+//       "components": [ { "type": "Transform", "position": [x,y,z],
+//                         "rotation": [x,y,z,w] (quaternion), "scale": [x,y,z] }, ... ] },
+//     { "uid": "C3D4...", "parentUID": "A1B2...", "name": "Casa", ... },
+//     ...
+//   ]
 // }
 //
+// Tambien se leen escenas de la version 1 (arbol anidado con rotacion en Euler).
 // Los recursos (mallas y texturas) se referencian por su UID y, como respaldo,
-// por su ruta en /Library o en /Assets, para poder reconstruirlos aunque el UID
-// no este registrado en esta ejecucion.
+// por su ruta en /Library o en /Assets.
 class SceneSerializer {
 public:
     static constexpr const char* FORMAT_NAME = "CastorScene";
-    static constexpr int FORMAT_VERSION = 1;
+    static constexpr int FORMAT_VERSION = 2;
     static constexpr const char* SCENE_EXTENSION = ".scene";
 
     // --- Disco ---
@@ -42,5 +45,7 @@ public:
 
 private:
     static nlohmann::ordered_json SerializeGameObject(const GameObject* go);
-    static void DeserializeGameObject(GameObject* go, const nlohmann::ordered_json& goJson);
+    static void DeserializeComponents(GameObject* go, const nlohmann::ordered_json& goJson);
+    static bool DeserializeFlatList(GameObject* root, const nlohmann::ordered_json& list);
+    static void DeserializeNestedV1(GameObject* go, const nlohmann::ordered_json& goJson);
 };

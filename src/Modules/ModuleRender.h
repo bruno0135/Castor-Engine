@@ -13,17 +13,6 @@
 
 class GameObject;
 
-enum class PrimitiveType {
-    AllPrimitives = 0,
-    CubeIndexed,
-    CubeArrays,
-    Sphere,
-    Pyramid,
-    Cylinder,
-    ImportedModel,
-    COUNT
-};
-
 class ModuleRender : public Module {
 public:
     ModuleRender();
@@ -55,15 +44,15 @@ public:
     bool showFrozenFrustum = true;        // Dibujar el frustum congelado en wireframe
     bool showCullingColors = false;       // Colorear AABBs según visibilidad (Verde = visible, Rojo = descartado)
 
-    // Estadísticas de renderizado / descarte (Frustum Culling)
-    int totalMeshes = 0;
-    int renderedMeshes = 0;
-    int culledMeshes = 0;
-    float cullingPercentage = 0.0f;
-    size_t frustumNodeTests = 0;
-    size_t frustumObjectTests = 0;
-    size_t frustumTotalTests = 0;
-    float frustumCullingTimeMs = 0.0f;
+    // Estadísticas de renderizado / descarte (Frustum Culling), solo lectura
+    int GetTotalMeshes() const { return totalMeshes; }
+    int GetRenderedMeshes() const { return renderedMeshes; }
+    int GetCulledMeshes() const { return culledMeshes; }
+    float GetCullingPercentage() const { return cullingPercentage; }
+    size_t GetFrustumNodeTests() const { return frustumNodeTests; }
+    size_t GetFrustumObjectTests() const { return frustumObjectTests; }
+    size_t GetFrustumTotalTests() const { return frustumNodeTests + frustumObjectTests; }
+    float GetFrustumCullingTimeMs() const { return frustumCullingTimeMs; }
 
     const Frustum& GetActiveFrustum() const { return activeFrustum; }
     const Frustum& GetFrozenFrustum() const { return frozenFrustum; }
@@ -104,21 +93,14 @@ public:
     };
 
     TextureMode textureMode = TextureMode::DiffuseTexture;
-    std::shared_ptr<class Texture> activeTexture = nullptr;
     bool textureEnabled = true;
 
-    // Model transform (GLM)
-    glm::vec3 modelPosition{0.0f, 0.0f, 0.0f};
-    glm::vec3 modelRotation{0.0f, 0.0f, 0.0f};
-    glm::vec3 modelScale{1.0f, 1.0f, 1.0f};
-    bool autoRotate = false;
-    glm::vec3 autoRotateAxis{1.0f, 1.0f, 0.0f};
-    float rotationSpeed = 30.0f; // degrees per second
-
-    // Scene Graph Rendering
-    void RenderSceneGraph(GameObject* go, const glm::mat4& baseTransform = glm::mat4(1.0f));
+    // Olvida las referencias a camaras de este GameObject (y sus hijos) antes de destruirlo
+    void ForgetCamerasOf(GameObject* go);
+    void ForgetCamera(class CameraComponent* cam);
 
 private:
+    void RenderSceneGraph(GameObject* go);
     void InitPrimitives();
     void RenderScene();
 
@@ -133,6 +115,14 @@ private:
     bool hasFrozenFrustum = false;
     std::unordered_set<GameObject*> visibleGameObjects;
     bool usingOctreeForCulling = false;
+
+    int totalMeshes = 0;
+    int renderedMeshes = 0;
+    int culledMeshes = 0;
+    float cullingPercentage = 0.0f;
+    size_t frustumNodeTests = 0;
+    size_t frustumObjectTests = 0;
+    float frustumCullingTimeMs = 0.0f;
 
     SDL_GLContext glContext = nullptr;
     std::unique_ptr<Framebuffer> framebuffer;

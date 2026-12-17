@@ -108,25 +108,22 @@ void ModuleRender::InitPrimitives() {
 }
 
 UpdateStatus ModuleRender::PreUpdate() {
-    // Delta time calculation for auto-rotation
-    static uint64_t lastTicks = SDL_GetTicks();
-    uint64_t currentTicks = SDL_GetTicks();
-    float dt = (currentTicks - lastTicks) / 1000.0f;
-    lastTicks = currentTicks;
-
-    if (autoRotate) {
-        float angleDelta = rotationSpeed * dt;
-        if (autoRotateAxis.x != 0.0f) modelRotation.x += autoRotateAxis.x * angleDelta;
-        if (autoRotateAxis.y != 0.0f) modelRotation.y += autoRotateAxis.y * angleDelta;
-        if (autoRotateAxis.z != 0.0f) modelRotation.z += autoRotateAxis.z * angleDelta;
-
-        if (modelRotation.x > 360.0f) modelRotation.x -= 360.0f;
-        if (modelRotation.y > 360.0f) modelRotation.y -= 360.0f;
-        if (modelRotation.z > 360.0f) modelRotation.z -= 360.0f;
-    }
-
-    // Scene rendering moved to Update() so it happens after FBO resize
+    // La escena se dibuja en Update(), cuando el editor ya ha redimensionado el FBO
     return UPDATE_CONTINUE;
+}
+
+void ModuleRender::ForgetCamera(CameraComponent* cam) {
+    if (!cam) return;
+    if (activeCamera == cam) activeCamera = nullptr;
+    if (cullingCamera == cam) cullingCamera = nullptr;
+}
+
+void ModuleRender::ForgetCamerasOf(GameObject* go) {
+    if (!go) return;
+    ForgetCamera(go->GetComponent<CameraComponent>());
+    for (const auto& child : go->GetChildren()) {
+        ForgetCamerasOf(child.get());
+    }
 }
 
 CameraComponent* ModuleRender::ResolveCullingCamera() {
@@ -220,33 +217,6 @@ void ModuleRender::RenderScene() {
         gridMesh->DrawLines();
     }
 
-    // 2. Set Polygon Mode for Primitives
-    glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
-
-    // Bind texture if enabled
-    std::shared_ptr<Texture> texToBind = nullptr;
-    if (textureEnabled) {
-        if (textureMode == TextureMode::Checkerboard) {
-            texToBind = TextureLoader::GetCheckerboardTexture();
-        } else if (textureMode == TextureMode::DiffuseTexture && activeTexture && activeTexture->IsValid()) {
-            texToBind = activeTexture;
-        }
-    }
-
-    bool hasValidTexture = (texToBind && texToBind->IsValid());
-    if (hasValidTexture) {
-        texToBind->Bind(0);
-        defaultShader->SetInt("diffuseTexture", 0);
-    }
-
-    // 3. Matriz de transformación del modelo 3D (Posición, Rotación, Escala)
-    glm::mat4 model = glm::mat4(1.0f);
-    model = glm::translate(model, modelPosition);
-    model = glm::rotate(model, glm::radians(modelRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
-    model = glm::rotate(model, glm::radians(modelRotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
-    model = glm::rotate(model, glm::radians(modelRotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
-    model = glm::scale(model, modelScale);
-
     // ─── Frustum Culling Setup ───────────────────────────────────────────────
     CameraComponent* resolvedCullCam = ResolveCullingCamera();
     if (resolvedCullCam && resolvedCullCam != activeCamera && resolvedCullCam->IsMatchingViewportAspectRatio() && framebuffer && framebuffer->GetHeight() > 0) {
@@ -271,7 +241,6 @@ void ModuleRender::RenderScene() {
     culledMeshes = 0;
     frustumNodeTests = 0;
     frustumObjectTests = 0;
-    frustumTotalTests = 0;
 
     visibleGameObjects.clear();
     usingOctreeForCulling = false;
@@ -290,15 +259,14 @@ void ModuleRender::RenderScene() {
         usingOctreeForCulling = true;
     }
 
-    // 4. Render Scene Graph: Únicamente el modelo 3D importado con sus mallas, texturas y normales
+    // Recorre el grafo de escena dibujando las mallas con su textura
     if (App->GetRootGameObject()) {
         glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
-        RenderSceneGraph(App->GetRootGameObject(), model);
+        RenderSceneGraph(App->GetRootGameObject());
     }
 
     const auto cullEndTime = std::chrono::high_resolution_clock::now();
     frustumCullingTimeMs = std::chrono::duration<float, std::milli>(cullEndTime - cullStartTime).count();
-    frustumTotalTests = frustumNodeTests + frustumObjectTests;
     cullingPercentage = (totalMeshes > 0) ? (static_cast<float>(culledMeshes) / static_cast<float>(totalMeshes) * 100.0f) : 0.0f;
 
     // 5. Render Octree debug wireframe if enabled
@@ -331,10 +299,6 @@ void ModuleRender::RenderScene() {
 
     defaultShader->Unuse();
 
-    if (texToBind) {
-        texToBind->Unbind();
-    }
-
     // Reset wireframe for ImGui rendering
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
@@ -360,7 +324,6 @@ bool ModuleRender::CleanUp() {
     activeCamera = nullptr;
     cullingCamera = nullptr;
     previewFramebuffer.reset();
-    activeTexture.reset();
     gridMesh.reset();
     defaultShader.reset();
     framebuffer.reset();
@@ -376,24 +339,18 @@ bool ModuleRender::CleanUp() {
 
 // ─── Scene Graph Rendering  ──────────────────────────────────
 // Recorre el árbol de GameObjects y renderiza cada malla con su textura y normales.
-void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransform) {
+void ModuleRender::RenderSceneGraph(GameObject* go) {
     if (!go || !go->IsActive()) return;
 
     auto* meshComp      = go->GetComponent<ComponentMesh>();
     auto* transformComp = go->GetTransform();
 
-    glm::mat4 worldMat = baseTransform;
-    if (transformComp) {
-        worldMat = baseTransform * transformComp->GetGlobalMatrix();
-    }
+    const glm::mat4 worldMat = transformComp ? transformComp->GetGlobalMatrix() : glm::mat4(1.0f);
 
     if (meshComp && meshComp->IsActive()) {
         totalMeshes++;
 
-        // Calculate world-space AABB for Frustum culling and visual debug
-        AABB worldAABB = (baseTransform == glm::mat4(1.0f))
-            ? meshComp->GetGlobalAABB()
-            : meshComp->GetLocalAABB().GetTransformed(worldMat);
+        const AABB worldAABB = meshComp->GetGlobalAABB();
 
         // ─── Frustum Culling & Visibility Test (apoyado en Octree) ───────────
         bool isVisible = true;
@@ -433,17 +390,13 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
                     if (checker && checker->IsValid()) tid = checker->GetID();
                 } else {
                     auto* texComp = go->GetComponent<ComponentTexture>();
-                    if (texComp) {
+                    if (texComp && texComp->IsActive()) {
                         tid = texComp->GetActiveTextureID();
                     }
-                    if (tid == 0 && go->GetParent()) {
+                    // Sin componente propio, hereda la textura del padre directo
+                    if (!texComp && go->GetParent()) {
                         auto* parentTex = go->GetParent()->GetComponent<ComponentTexture>();
-                        if (parentTex) tid = parentTex->GetActiveTextureID();
-                    }
-                    // Textura global solo para objetos sin componente Texture propio: una malla
-                    // importada sin material debe verse sin textura, no con la de otro modelo
-                    if (tid == 0 && !texComp && activeTexture && activeTexture->IsValid()) {
-                        tid = activeTexture->GetID();
+                        if (parentTex && parentTex->IsActive()) tid = parentTex->GetActiveTextureID();
                     }
                 }
             }
@@ -488,16 +441,7 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
                 worldAABB.Draw(currentViewMatrix, currentProjectionMatrix, aabbColor);
             }
             if (shouldDrawOBB) {
-                if (baseTransform == glm::mat4(1.0f)) {
-                    AABB::DrawWireframe(meshComp->GetOBBCorners(), currentViewMatrix, currentProjectionMatrix, meshComp->obbColor);
-                } else {
-                    auto localCorners = meshComp->GetLocalAABB().GetCorners();
-                    std::array<glm::vec3, 8> obbCorners{};
-                    for (size_t i = 0; i < 8; ++i) {
-                        obbCorners[i] = glm::vec3(worldMat * glm::vec4(localCorners[i], 1.0f));
-                    }
-                    AABB::DrawWireframe(obbCorners, currentViewMatrix, currentProjectionMatrix, meshComp->obbColor);
-                }
+                AABB::DrawWireframe(meshComp->GetOBBCorners(), currentViewMatrix, currentProjectionMatrix, meshComp->obbColor);
             }
             defaultShader->Use();
         }
@@ -514,7 +458,7 @@ void ModuleRender::RenderSceneGraph(GameObject* go, const glm::mat4& baseTransfo
     }
 
     for (const auto& child : go->GetChildren()) {
-        RenderSceneGraph(child.get(), baseTransform);
+        RenderSceneGraph(child.get());
     }
 }
 
@@ -595,30 +539,8 @@ void ModuleRender::RenderCameraPreview(CameraComponent* cam) {
 
     glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
 
-    // Bind texture if enabled
-    std::shared_ptr<Texture> texToBind = nullptr;
-    if (textureEnabled) {
-        if (textureMode == TextureMode::Checkerboard) {
-            texToBind = TextureLoader::GetCheckerboardTexture();
-        } else if (textureMode == TextureMode::DiffuseTexture && activeTexture && activeTexture->IsValid()) {
-            texToBind = activeTexture;
-        }
-    }
-    if (texToBind && texToBind->IsValid()) {
-        texToBind->Bind(0);
-        defaultShader->SetInt("diffuseTexture", 0);
-        defaultShader->SetBool("useTexture", true);
-    }
-
-    glm::mat4 model = glm::mat4(1.0f);
-    model = glm::translate(model, modelPosition);
-    model = glm::rotate(model, glm::radians(modelRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
-    model = glm::rotate(model, glm::radians(modelRotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
-    model = glm::rotate(model, glm::radians(modelRotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
-    model = glm::scale(model, modelScale);
-
     if (App->GetRootGameObject()) {
-        RenderSceneGraph(App->GetRootGameObject(), model);
+        RenderSceneGraph(App->GetRootGameObject());
     }
 
     if (App->scene && App->scene->showOctree && App->scene->GetOctree()) {
@@ -626,9 +548,6 @@ void ModuleRender::RenderCameraPreview(CameraComponent* cam) {
     }
 
     defaultShader->Unuse();
-    if (texToBind) {
-        texToBind->Unbind();
-    }
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
     if (cam->IsMatchingViewportAspectRatio()) {

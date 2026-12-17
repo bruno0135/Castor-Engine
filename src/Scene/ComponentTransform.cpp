@@ -2,6 +2,7 @@
 #include "GameObject.h"
 #include "Core/Application.h"
 #include "Modules/ModuleScene.h"
+#include <glm/gtc/matrix_transform.hpp>
 
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/euler_angles.hpp>
@@ -16,7 +17,7 @@ bool ComponentTransform::Init() {
 }
 
 void ComponentTransform::Update() {
-    // Matrices are evaluated lazily on access when marked dirty.
+    // Las matrices se recalculan bajo demanda cuando estan marcadas como dirty
 }
 
 bool ComponentTransform::CleanUp() {
@@ -27,27 +28,37 @@ bool ComponentTransform::IsLockedByStaticInPlayMode() const {
     return App && App->scene && App->scene->IsInPlayMode() && owner && owner->IsStaticInHierarchy();
 }
 
+glm::quat ComponentTransform::EulerToQuat(const glm::vec3& degrees) {
+    // Mismo orden que la matriz Rx * Ry * Rz
+    const glm::vec3 r = glm::radians(degrees);
+    return glm::normalize(glm::angleAxis(r.x, glm::vec3(1.0f, 0.0f, 0.0f)) *
+                          glm::angleAxis(r.y, glm::vec3(0.0f, 1.0f, 0.0f)) *
+                          glm::angleAxis(r.z, glm::vec3(0.0f, 0.0f, 1.0f)));
+}
+
+glm::vec3 ComponentTransform::QuatToEuler(const glm::quat& rot) {
+    glm::vec3 r(0.0f);
+    glm::extractEulerAngleXYZ(glm::mat4_cast(rot), r.x, r.y, r.z);
+    return glm::degrees(r);
+}
+
 void ComponentTransform::SetPosition(const glm::vec3& pos) {
     if (IsLockedByStaticInPlayMode()) return;
     position = pos;
     MarkDirty();
 }
 
-void ComponentTransform::SetPosition(float x, float y, float z) {
+void ComponentTransform::SetRotation(const glm::quat& rot) {
     if (IsLockedByStaticInPlayMode()) return;
-    position = glm::vec3(x, y, z);
+    rotation = glm::normalize(rot);
+    eulerDegrees = QuatToEuler(rotation);
     MarkDirty();
 }
 
-void ComponentTransform::SetRotation(const glm::vec3& eulerDegrees) {
+void ComponentTransform::SetEulerAngles(const glm::vec3& degrees) {
     if (IsLockedByStaticInPlayMode()) return;
-    rotation = eulerDegrees;
-    MarkDirty();
-}
-
-void ComponentTransform::SetRotation(float x, float y, float z) {
-    if (IsLockedByStaticInPlayMode()) return;
-    rotation = glm::vec3(x, y, z);
+    eulerDegrees = degrees;
+    rotation = EulerToQuat(degrees);
     MarkDirty();
 }
 
@@ -57,34 +68,21 @@ void ComponentTransform::SetScale(const glm::vec3& scl) {
     MarkDirty();
 }
 
-void ComponentTransform::SetScale(float x, float y, float z) {
-    if (IsLockedByStaticInPlayMode()) return;
-    scale = glm::vec3(x, y, z);
-    MarkDirty();
-}
-
-void ComponentTransform::SetScale(float uniformScale) {
-    if (IsLockedByStaticInPlayMode()) return;
-    scale = glm::vec3(uniformScale, uniformScale, uniformScale);
-    MarkDirty();
-}
-
 void ComponentTransform::Translate(const glm::vec3& delta) {
     if (IsLockedByStaticInPlayMode()) return;
     position += delta;
     MarkDirty();
 }
 
-void ComponentTransform::Rotate(const glm::vec3& eulerDeltaDegrees) {
-    if (IsLockedByStaticInPlayMode()) return;
-    rotation += eulerDeltaDegrees;
-    MarkDirty();
+void ComponentTransform::Rotate(const glm::quat& delta) {
+    SetRotation(rotation * delta);
 }
 
 void ComponentTransform::Reset() {
     if (IsLockedByStaticInPlayMode()) return;
     position = glm::vec3(0.0f);
-    rotation = glm::vec3(0.0f);
+    rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    eulerDegrees = glm::vec3(0.0f);
     scale = glm::vec3(1.0f);
     MarkDirty();
 }
@@ -97,26 +95,20 @@ void ComponentTransform::MarkDirty() {
 void ComponentTransform::MarkGlobalDirty() {
     globalDirty = true;
 
-    // Propagate global dirty flag recursively to all children in hierarchy
+    // La matriz global de los hijos depende de la nuestra
     if (owner) {
         for (const auto& child : owner->GetChildren()) {
-            if (child) {
-                if (auto* childT = child->GetComponent<ComponentTransform>()) {
-                    childT->MarkGlobalDirty();
-                }
+            if (auto* childT = child->GetTransform()) {
+                childT->MarkGlobalDirty();
             }
         }
     }
 }
 
 glm::mat4 ComponentTransform::CalculateLocalMatrix() const {
-    glm::mat4 mat = glm::mat4(1.0f);
-    mat = glm::translate(mat, position);
-    mat = glm::rotate(mat, glm::radians(rotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
-    mat = glm::rotate(mat, glm::radians(rotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
-    mat = glm::rotate(mat, glm::radians(rotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
-    mat = glm::scale(mat, scale);
-    return mat;
+    glm::mat4 mat = glm::translate(glm::mat4(1.0f), position);
+    mat *= glm::mat4_cast(rotation);
+    return glm::scale(mat, scale);
 }
 
 const glm::mat4& ComponentTransform::GetLocalMatrix() const {
@@ -131,18 +123,6 @@ void ComponentTransform::RecalculateLocalMatrix() const {
     localDirty = false;
 }
 
-glm::mat4 ComponentTransform::CalculateWorldMatrix() const {
-    glm::mat4 local = GetLocalMatrix();
-
-    if (owner && owner->GetParent()) {
-        ComponentTransform* parentTransform = owner->GetParent()->GetComponent<ComponentTransform>();
-        if (parentTransform) {
-            return parentTransform->CalculateWorldMatrix() * local;
-        }
-    }
-    return local;
-}
-
 const glm::mat4& ComponentTransform::GetGlobalMatrix() const {
     if (globalDirty) {
         RecalculateGlobalMatrix();
@@ -151,72 +131,57 @@ const glm::mat4& ComponentTransform::GetGlobalMatrix() const {
 }
 
 void ComponentTransform::RecalculateGlobalMatrix() const {
-    if (localDirty) {
-        RecalculateLocalMatrix();
-    }
+    const glm::mat4& local = GetLocalMatrix();
+    const ComponentTransform* parentTransform =
+        (owner && owner->GetParent()) ? owner->GetParent()->GetTransform() : nullptr;
 
-    if (owner && owner->GetParent()) {
-        ComponentTransform* parentTransform = owner->GetParent()->GetComponent<ComponentTransform>();
-        if (parentTransform) {
-            globalMatrix = parentTransform->GetGlobalMatrix() * localMatrix;
-        } else {
-            globalMatrix = localMatrix;
-        }
-    } else {
-        globalMatrix = localMatrix;
-    }
+    globalMatrix = parentTransform ? parentTransform->GetGlobalMatrix() * local : local;
     globalDirty = false;
 }
 
-void ComponentTransform::Decompose(const glm::mat4& mat, glm::vec3& position, glm::vec3& rotation, glm::vec3& scale) {
-    position = glm::vec3(mat[3]);
+void ComponentTransform::Decompose(const glm::mat4& mat, glm::vec3& outPosition, glm::quat& outRotation, glm::vec3& outScale) {
+    outPosition = glm::vec3(mat[3]);
 
     glm::vec3 col0 = glm::vec3(mat[0]);
     glm::vec3 col1 = glm::vec3(mat[1]);
     glm::vec3 col2 = glm::vec3(mat[2]);
 
-    scale.x = glm::length(col0);
-    scale.y = glm::length(col1);
-    scale.z = glm::length(col2);
+    outScale.x = glm::length(col0);
+    outScale.y = glm::length(col1);
+    outScale.z = glm::length(col2);
 
-    if (scale.x > 0.00001f) col0 /= scale.x;
-    if (scale.y > 0.00001f) col1 /= scale.y;
-    if (scale.z > 0.00001f) col2 /= scale.z;
+    if (outScale.x > 0.00001f) col0 /= outScale.x;
+    if (outScale.y > 0.00001f) col1 /= outScale.y;
+    if (outScale.z > 0.00001f) col2 /= outScale.z;
 
+    // Una matriz con determinante negativo lleva un espejo: lo pasamos a la escala X
     if (glm::dot(glm::cross(col0, col1), col2) < 0.0f) {
-        scale.x = -scale.x;
+        outScale.x = -outScale.x;
         col0 = -col0;
     }
 
-    glm::mat3 rotMat(col0, col1, col2);
-    // Mismo orden (X, Y, Z) que usa CalculateLocalMatrix
-    glm::vec3 radians(0.0f);
-    glm::extractEulerAngleXYZ(glm::mat4(rotMat), radians.x, radians.y, radians.z);
-    rotation = glm::degrees(radians);
+    outRotation = glm::normalize(glm::quat_cast(glm::mat3(col0, col1, col2)));
 }
 
 void ComponentTransform::SetLocalMatrix(const glm::mat4& mat) {
     if (IsLockedByStaticInPlayMode()) return;
     Decompose(mat, position, rotation, scale);
+    eulerDegrees = QuatToEuler(rotation);
     MarkDirty();
 }
 
 glm::vec3 ComponentTransform::GetGlobalPosition() const {
-    const glm::mat4& global = GetGlobalMatrix();
-    return glm::vec3(global[3]);
+    return glm::vec3(GetGlobalMatrix()[3]);
 }
 
 glm::vec3 ComponentTransform::GetForward() const {
-    const glm::mat4& global = GetGlobalMatrix();
-    return glm::normalize(glm::vec3(-global[2])); // -Z forward in OpenGL
+    return glm::normalize(glm::vec3(-GetGlobalMatrix()[2])); // -Z es "delante" en OpenGL
 }
 
 glm::vec3 ComponentTransform::GetUp() const {
-    const glm::mat4& global = GetGlobalMatrix();
-    return glm::normalize(glm::vec3(global[1]));
+    return glm::normalize(glm::vec3(GetGlobalMatrix()[1]));
 }
 
 glm::vec3 ComponentTransform::GetRight() const {
-    const glm::mat4& global = GetGlobalMatrix();
-    return glm::normalize(glm::vec3(global[0]));
+    return glm::normalize(glm::vec3(GetGlobalMatrix()[0]));
 }

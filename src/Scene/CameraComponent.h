@@ -4,7 +4,6 @@
 #include "Renderer/AABB.h"
 #include "Renderer/Frustum.h"
 #include <glm/glm.hpp>
-#include <glm/gtc/matrix_transform.hpp>
 #include <glad/glad.h>
 #include <array>
 #include <memory>
@@ -107,6 +106,3 @@ private:
     static std::unique_ptr<Shader> frustumShader;
     static int shaderRefCount;
 };
-
-// Convenient alias for code style consistency
-using ComponentCamera = CameraComponent;

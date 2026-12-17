@@ -8,3 +8,4 @@ CMakeUserPresets.json
 imgui.ini
 *.log
 Library/
+dist/

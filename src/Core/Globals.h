@@ -2,7 +2,6 @@
 
 #include <string>
 #include <vector>
-#include <mutex>
 #include <format>
 #include <iostream>
 
@@ -12,6 +11,8 @@ enum UpdateStatus {
     UPDATE_ERROR
 };
 
+// Registro de mensajes del motor (se muestran en la ventana Console y en la salida estandar).
+// El motor es de un solo hilo, asi que no necesita sincronizacion.
 class Logger {
 public:
     static Logger& Get() {
@@ -20,25 +21,16 @@ public:
     }
 
     void AddLog(const std::string& message) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        logs_.push_back(message);
-        std::cout << message << std::endl;
+        logs.push_back(message);
+        std::cout << message << '\n';
     }
 
-    void Clear() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        logs_.clear();
-    }
-
-    std::vector<std::string> GetLogs() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return logs_;
-    }
+    void Clear() { logs.clear(); }
+    const std::vector<std::string>& GetLogs() const { return logs; }
 
 private:
     Logger() = default;
-    std::mutex mutex_;
-    std::vector<std::string> logs_;
+    std::vector<std::string> logs;
 };
 
 #define LOG(format_str, ...) \

@@ -6,25 +6,25 @@
 #include <type_traits>
 #include "Component.h"
 #include "Renderer/AABB.h"
+#include "Resources/UUID.h"
 
 class ComponentTransform;
 
 class GameObject {
 public:
-    GameObject();
-    explicit GameObject(const std::string& name, GameObject* parent = nullptr);
+    explicit GameObject(const std::string& name = "GameObject", GameObject* parent = nullptr);
     ~GameObject();
 
-    // GameObjects cannot be copied to prevent accidental slicing and duplicate IDs
+    // Ni copiable ni movible: hijos y componentes guardan punteros a su GameObject
+    // (parent, owner), que quedarian apuntando al objeto viejo tras un move.
     GameObject(const GameObject&) = delete;
     GameObject& operator=(const GameObject&) = delete;
+    GameObject(GameObject&&) = delete;
+    GameObject& operator=(GameObject&&) = delete;
 
-    // Move semantics
-    GameObject(GameObject&&) noexcept = default;
-    GameObject& operator=(GameObject&&) noexcept = default;
-
-    // --- State variables ---
-    uint32_t GetID() const { return id; }
+    // --- Identidad: UID aleatorio de 64 bits que se guarda en la escena ---
+    Castor::UID GetUID() const { return uid; }
+    void SetUID(Castor::UID newUID) { uid = newUID; } // solo al cargar una escena
     const std::string& GetName() const { return name; }
     void SetName(const std::string& newName) { name = newName; }
 
@@ -63,11 +63,12 @@ public:
 
     // Remove child without deleting (transfers ownership to caller)
     std::unique_ptr<GameObject> RemoveChild(GameObject* child);
-    std::unique_ptr<GameObject> RemoveChild(uint32_t childId);
 
     // Delete child from hierarchy and destroy memory
     bool DeleteChild(GameObject* child);
-    bool DeleteChild(uint32_t childId);
+
+    // Mueve un hijo 'offset' posiciones entre sus hermanos (orden de la jerarquia)
+    bool MoveChild(GameObject* child, int offset);
 
     const std::vector<std::unique_ptr<GameObject>>& GetChildren() const { return children; }
     std::vector<std::unique_ptr<GameObject>>& GetChildren() { return children; }
@@ -76,7 +77,6 @@ public:
 
     // Search helpers
     GameObject* FindChildByName(const std::string& childName, bool recursive = true) const;
-    GameObject* FindChildById(uint32_t childId, bool recursive = true) const;
 
     // --- Component Management ---
     template<typename T, typename... Args>
@@ -136,13 +136,11 @@ public:
     const std::vector<std::unique_ptr<Component>>& GetAllComponents() const { return components; }
 
 private:
-    static uint32_t GenerateUniqueId();
-
     bool IsDescendantOf(const GameObject* potentialAncestor) const;
     void SetStaticInternal(bool s, bool propagateToChildren, bool& outChanged);
 
 private:
-    uint32_t id = 0;
+    Castor::UID uid = Castor::INVALID_UID;
     std::string name;
     bool isActive = true;
     bool isStatic = false;

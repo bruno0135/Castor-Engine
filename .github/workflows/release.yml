@@ -64,43 +64,21 @@ jobs:
           key: vcpkg-x64-windows-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
           restore-keys: vcpkg-x64-windows-
 
+      # Mismos presets que en local (CMakePresets.json): el toolchain sale de VCPKG_ROOT
       - name: Configure
         shell: pwsh
-        run: >
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-          -DVCPKG_TARGET_TRIPLET=x64-windows
+        run: cmake --preset vs2022 -DCASTOR_VERSION="${{ steps.version.outputs.version }}"
 
-      - name: Build (Release)
-        shell: pwsh
-        run: cmake --build build --config Release --parallel
-
-      - name: Package
+      # Compila en Release y monta el zip con el mismo target que en local (cmake/PackageRelease.cmake):
+      # misma estructura de carpetas, solo las DLLs necesarias y comprobaciones de la entrega
+      - name: Build & package (Release)
         id: package
         shell: pwsh
         run: |
-          $root = "dist/${{ steps.version.outputs.folder }}"
-          $engine = "$root/CastorEngine"
-          New-Item -ItemType Directory -Force -Path $engine | Out-Null
-
-          # Ejecutable y DLLs (sin .pdb, .lib ni ficheros intermedios)
-          Copy-Item "build/Release/CastorEngine.exe" $engine
-          Get-ChildItem "build/Release" -Filter *.dll | Copy-Item -Destination $engine
-
-          # Recursos: /Assets con sus .meta (/Library se regenera al arrancar)
-          Copy-Item "Assets" "$engine/Assets" -Recurse
-
-          # Documentacion y licencias
-          Copy-Item "README.md" $root
-          Copy-Item "LICENCE.md" $root
-          Copy-Item "Licences" "$root/Licences" -Recurse
-
+          cmake --build --preset vs2022-package --parallel
           $zip = "dist/CastorEngine-${{ steps.version.outputs.version }}.zip"
-          Compress-Archive -Path $root -DestinationPath $zip -CompressionLevel Optimal
-          $sizeMB = [math]::Round((Get-Item $zip).Length / 1MB, 1)
-          Write-Host "Zip: $zip ($sizeMB MB)"
-          Get-ChildItem $engine | Format-Table Name, Length
-          if ($sizeMB -gt 200) { throw "La build ocupa $sizeMB MB (maximo 200 MB)" }
+          if (-not (Test-Path $zip)) { throw "No se ha generado $zip" }
+          Get-ChildItem "dist/${{ steps.version.outputs.folder }}/CastorEngine" | Format-Table Name, Length
           "zip=$zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Upload artifact

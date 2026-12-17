@@ -22,6 +22,7 @@
 #include "Resources/TextureImporter.h"
 #include <functional>
 #include <random>
+#include <imgui.h>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_opengl3.h>
 #include <glad/glad.h>
@@ -215,7 +216,6 @@ namespace {
         }
 
         if (App->render) {
-            App->render->activeTexture = resTex->GetTexture();
             App->render->textureEnabled = true;
             if (App->render->textureMode == ModuleRender::TextureMode::None) {
                 App->render->textureMode = ModuleRender::TextureMode::DiffuseTexture;
@@ -224,6 +224,28 @@ namespace {
         LOG("[Drag & Drop] Assigned Texture '{}' (UID: {}) to '{}'",
             resTex->GetName(), Castor::UUID::ToHexString(texUID), go->GetName());
         return true;
+    }
+
+    // Cabecera comun de los componentes del Inspector: la X de la cabecera quita el
+    // componente (de forma diferida, al final del frame) y la casilla lo activa/desactiva.
+    // Devuelve true si hay que dibujar el contenido.
+    bool DrawComponentHeader(const char* label, Component* comp) {
+        bool keep = true;
+        ImGui::PushID(comp);
+        const bool open = ImGui::CollapsingHeader(label, &keep, ImGuiTreeNodeFlags_DefaultOpen);
+        if (open && keep) {
+            bool enabled = comp->IsActive();
+            if (ImGui::Checkbox("Enabled##ComponentEnabled", &enabled)) {
+                comp->SetActive(enabled);
+            }
+        }
+        ImGui::PopID();
+
+        if (!keep && App->scene) {
+            App->scene->QueueRemoveComponent(comp);
+            return false;
+        }
+        return open;
     }
 
     bool AssignModelAssetToMeshSlot(GameObject* go, Castor::UID modelUID) {
@@ -252,7 +274,118 @@ void ModuleEditor::SelectAssetInBrowser(const std::string& assetPath, bool openA
     }
 }
 
+void ModuleEditor::ImportExternalFiles(const std::vector<std::string>& files) {
+    if (files.empty() || !App->resources) return;
+
+    const std::string assetsRoot = App->resources->GetAssetsDirectory();
+    const std::string targetDir = currentAssetsDir.empty() ? assetsRoot : currentAssetsDir;
+
+    std::error_code ec;
+    std::filesystem::create_directories(targetDir, ec);
+
+    auto toLower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    };
+
+    // Orden de importado: 1 = textura (antes que los modelos, para que encuentren su textura),
+    // 2 = malla, 3 = modelo, 4 = escena, 0 = no soportado
+    auto importPriority = [&](const std::filesystem::path& p) -> int {
+        const std::string ext = toLower(p.extension().string());
+        if (ext == SceneSerializer::SCENE_EXTENSION) return 4;
+        if (ext == ".ctex") return 1;
+        if (ext == ".cmodel") return 3;
+        switch (Castor::AssetMetaSerializer::DetectAssetType(p.string())) {
+            case Castor::ResourceType::Texture: return 1;
+            case Castor::ResourceType::Mesh:    return 2;
+            case Castor::ResourceType::Model:   return 3;
+            default:                            return 0;
+        }
+    };
+
+    struct PendingAsset {
+        std::filesystem::path srcPath;
+        int priority = 0;
+    };
+    std::vector<PendingAsset> toImport;
+
+    for (const auto& rawPath : files) {
+        const std::filesystem::path p(rawPath);
+        if (std::filesystem::is_directory(p, ec)) {
+            for (auto it = std::filesystem::recursive_directory_iterator(p, ec);
+                 !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+                if (!it->is_regular_file(ec)) continue;
+                if (const int prio = importPriority(it->path()); prio > 0) {
+                    toImport.push_back({ it->path(), prio });
+                }
+            }
+        } else if (std::filesystem::is_regular_file(p, ec)) {
+            if (const int prio = importPriority(p); prio > 0) {
+                toImport.push_back({ p, prio });
+            } else {
+                LOG("[Drag & Drop Warning] Unsupported file type: '{}'", p.extension().string());
+            }
+        }
+    }
+    if (toImport.empty()) return;
+
+    std::stable_sort(toImport.begin(), toImport.end(), [](const PendingAsset& a, const PendingAsset& b) {
+        return a.priority < b.priority;
+    });
+
+    std::string canonAssets = toLower(std::filesystem::weakly_canonical(assetsRoot, ec).generic_string());
+    if (!canonAssets.empty() && canonAssets.back() != '/') canonAssets.push_back('/');
+
+    std::string lastImportedPath;
+    Castor::UID lastTextureUID = Castor::INVALID_UID;
+    for (const auto& item : toImport) {
+        const std::filesystem::path& src = item.srcPath;
+        const std::string canonSrc = toLower(std::filesystem::weakly_canonical(src, ec).generic_string());
+        const bool alreadyInAssets = !canonAssets.empty() && canonSrc.rfind(canonAssets, 0) == 0;
+
+        std::filesystem::path dest = src;
+        if (!alreadyInAssets) {
+            // Copia a Assets sin pisar archivos existentes (nombre_1.ext, nombre_2.ext...)
+            const std::filesystem::path destDir(targetDir);
+            dest = destDir / src.filename();
+            for (int counter = 1; std::filesystem::exists(dest, ec); ++counter) {
+                dest = destDir / std::format("{}_{}{}", src.stem().string(), counter, src.extension().string());
+            }
+            if (!std::filesystem::copy_file(src, dest, std::filesystem::copy_options::none, ec) || ec) {
+                LOG("[Drag & Drop Error] Failed copying '{}' to '{}': {}", src.string(), dest.string(), ec.message());
+                continue;
+            }
+        }
+
+        const std::string destGeneric = dest.lexically_normal().generic_string();
+        if (item.priority != 4) {
+            App->resources->ImportAsset(destGeneric, false);
+        }
+        if (item.priority == 1) {
+            if (const Castor::AssetMeta* meta = App->resources->FindAssetMeta(destGeneric)) {
+                lastTextureUID = meta->uid;
+            }
+        }
+        lastImportedPath = destGeneric;
+        LOG("[Assets] Imported '{}' into '{}'", src.filename().string(), destGeneric);
+    }
+
+    // Una textura soltada con un objeto seleccionado se aplica a ese objeto (y a sus hijos con malla)
+    GameObject* selected = App->GetSelectedGameObject();
+    if (toImport.size() == 1 && lastTextureUID != Castor::INVALID_UID && selected && selected != App->GetRootGameObject()) {
+        AssignTextureUIDToGameObject(selected, lastTextureUID, !selected->GetChildren().empty());
+    }
+
+    if (!lastImportedPath.empty()) {
+        SelectAssetInBrowser(lastImportedPath, true);
+    }
+}
+
 UpdateStatus ModuleEditor::Update() {
+    if (App->input) {
+        ImportExternalFiles(App->input->GetDroppedFiles());
+    }
+
     // Registro  de FPS y tiempo por frame (ms)
     float currentFPS = ImGui::GetIO().Framerate;
     float currentMs = 1000.0f / (currentFPS > 0.0f ? currentFPS : 1.0f);
@@ -327,18 +460,8 @@ void ModuleEditor::RenderDockspace() {
     // Build default layout on first run or when reset requested
     if (firstLayoutSetup || needLayoutReset) {
         ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockspaceId);
-        bool shouldRebuild = (needLayoutReset || node == nullptr || node->IsEmpty() || !node->IsSplitNode());
-
-        static bool versionChecked = false;
-        if (!versionChecked) {
-            versionChecked = true;
-            if (!std::filesystem::exists("imgui_layout_v5.flag")) {
-                shouldRebuild = true;
-                FILE* f = nullptr;
-                fopen_s(&f, "imgui_layout_v5.flag", "w");
-                if (f) fclose(f);
-            }
-        }
+        // Sin imgui.ini (primer arranque) el nodo no existe y se crea la distribucion por defecto
+        const bool shouldRebuild = (needLayoutReset || node == nullptr || node->IsEmpty() || !node->IsSplitNode());
 
         if (shouldRebuild) {
             ImGui::DockBuilderRemoveNode(dockspaceId);
@@ -483,7 +606,7 @@ void ModuleEditor::RenderDockspace() {
                     GameObject* camGO = parent->CreateChild("Camera");
                     camGO->AddComponent<CameraComponent>();
                     if (auto* t = camGO->GetTransform()) {
-                        t->SetPosition(0.0f, 2.0f, 5.0f);
+                        t->SetPosition(glm::vec3(0.0f, 2.0f, 5.0f));
                     }
                     App->SetSelectedGameObject(camGO);
                 }
@@ -638,8 +761,8 @@ void ModuleEditor::RenderViewportPanel() {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_MODEL")) {
                     const char* assetPathCStr = static_cast<const char*>(payload->Data);
                     if (assetPathCStr && App && App->modelLoader) {
-                        if (App->modelLoader->LoadModel(assetPathCStr) && App->modelLoader->GetModelGameObject()) {
-                            App->SetSelectedGameObject(App->modelLoader->GetModelGameObject());
+                        if (GameObject* modelGO = App->modelLoader->LoadModel(assetPathCStr)) {
+                            App->SetSelectedGameObject(modelGO);
                         }
                     }
                 }
@@ -894,6 +1017,16 @@ void ModuleEditor::RenderHierarchyPanel() {
     if (reparentChild && reparentTarget) {
         App->scene->QueueReparent(reparentChild, reparentTarget);
     }
+
+    // Zona vacia bajo el arbol: un item propio que hace de destino "soltar en el root",
+    // de menu contextual y de deseleccion (antes el drop target caia sobre el ultimo nodo)
+    ImVec2 emptyArea = ImGui::GetContentRegionAvail();
+    emptyArea.x = std::max(emptyArea.x, 1.0f);
+    emptyArea.y = std::max(emptyArea.y, 40.0f);
+    ImGui::InvisibleButton("##HierarchyEmptyArea", emptyArea);
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+        App->SetSelectedGameObject(nullptr);
+    }
     if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("HIERARCHY_GAMEOBJECT")) {
             GameObject* droppedGO = *(GameObject**)payload->Data;
@@ -904,8 +1037,8 @@ void ModuleEditor::RenderHierarchyPanel() {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_MODEL")) {
             const char* assetPathCStr = static_cast<const char*>(payload->Data);
             if (assetPathCStr && App && App->modelLoader) {
-                if (App->modelLoader->LoadModel(assetPathCStr) && App->modelLoader->GetModelGameObject()) {
-                    App->SetSelectedGameObject(App->modelLoader->GetModelGameObject());
+                if (GameObject* modelGO = App->modelLoader->LoadModel(assetPathCStr)) {
+                    App->SetSelectedGameObject(modelGO);
                 }
             }
         }
@@ -923,8 +1056,8 @@ void ModuleEditor::RenderHierarchyPanel() {
         ImGui::EndDragDropTarget();
     }
 
-    // Right-click on empty area in Hierarchy window
-    if (ImGui::BeginPopupContextWindow("HierarchyEmptyContext", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
+    // Clic derecho en la zona vacia
+    if (ImGui::BeginPopupContextItem("HierarchyEmptyContext")) {
         if (ImGui::MenuItem("Create Empty GameObject")) {
             GameObject* newGO = root->CreateChild("GameObject");
             App->SetSelectedGameObject(newGO);
@@ -933,7 +1066,7 @@ void ModuleEditor::RenderHierarchyPanel() {
             GameObject* camGO = root->CreateChild("Camera");
             camGO->AddComponent<CameraComponent>();
             if (auto* t = camGO->GetTransform()) {
-                t->SetPosition(0.0f, 2.0f, 5.0f);
+                t->SetPosition(glm::vec3(0.0f, 2.0f, 5.0f));
             }
             App->SetSelectedGameObject(camGO);
         }
@@ -953,11 +1086,6 @@ void ModuleEditor::RenderHierarchyPanel() {
             ImGui::EndMenu();
         }
         ImGui::EndPopup();
-    }
-
-    // Deselect if left clicking on empty area
-    if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        App->SetSelectedGameObject(nullptr);
     }
 
     ImGui::EndChild();
@@ -999,7 +1127,7 @@ void ModuleEditor::RenderHierarchyNode(GameObject* go, const char* searchFilter,
         flags |= ImGuiTreeNodeFlags_DefaultOpen;
     }
 
-    ImGui::PushID(static_cast<int>(go->GetID()));
+    ImGui::PushID(go);
 
     bool hasPushedColor = false;
     if (!go->IsActive()) {
@@ -1014,7 +1142,7 @@ void ModuleEditor::RenderHierarchyNode(GameObject* go, const char* searchFilter,
         ImGui::SetNextItemOpen(true);
     }
 
-    bool nodeOpen = ImGui::TreeNodeEx((void*)(intptr_t)go->GetID(), flags, "%s", displayName.c_str());
+    bool nodeOpen = ImGui::TreeNodeEx("##node", flags, "%s", displayName.c_str());
 
     if (hasPushedColor) {
         ImGui::PopStyleColor();
@@ -1092,6 +1220,16 @@ void ModuleEditor::RenderHierarchyNode(GameObject* go, const char* searchFilter,
                 go->SetActive(!go->IsActive());
             }
             ImGui::Separator();
+            const auto& siblings = go->GetParent()->GetChildren();
+            const bool isFirst = !siblings.empty() && siblings.front().get() == go;
+            const bool isLast = !siblings.empty() && siblings.back().get() == go;
+            if (ImGui::MenuItem("Move Up", nullptr, false, !isFirst)) {
+                App->scene->QueueMoveAmongSiblings(go, -1);
+            }
+            if (ImGui::MenuItem("Move Down", nullptr, false, !isLast)) {
+                App->scene->QueueMoveAmongSiblings(go, +1);
+            }
+            ImGui::Separator();
             if (ImGui::MenuItem("Delete GameObject")) {
                 toDelete = go;
             }
@@ -1129,7 +1267,7 @@ void ModuleEditor::RenderInspectorPanel() {
     }
 
     // ================= GAMEOBJECT HEADER =================
-    ImGui::PushID(static_cast<int>(selected->GetID()));
+    ImGui::PushID(selected);
     const bool isRoot = (selected == App->GetRootGameObject());
 
     bool active = selected->IsActive();
@@ -1154,7 +1292,7 @@ void ModuleEditor::RenderInspectorPanel() {
         if (App->camera) App->camera->FocusOnSelected(true);
     }
 
-    ImGui::TextDisabled("ID: %u | Parent: %s", selected->GetID(),
+    ImGui::TextDisabled("UID: %s | Parent: %s", Castor::UUID::ToHexString(selected->GetUID()).c_str(),
                         selected->GetParent() ? selected->GetParent()->GetName().c_str() : "(Scene Root)");
 
     bool isStatic = selected->IsStatic();
@@ -1219,7 +1357,7 @@ void ModuleEditor::RenderInspectorPanel() {
     if (ComponentTransform* transform = selected->GetTransform()) {
         if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
             glm::vec3 pos = transform->GetPosition();
-            glm::vec3 rot = transform->GetRotation();
+            glm::vec3 rot = transform->GetEulerAngles();
             glm::vec3 scl = transform->GetScale();
             bool changed = false;
             const bool lockStaticInPlay = transform->IsLockedByStaticInPlayMode();
@@ -1238,7 +1376,7 @@ void ModuleEditor::RenderInspectorPanel() {
             }
 
             if (ImGui::DragFloat3("Rotation", &rot.x, 0.5f)) {
-                transform->SetRotation(rot);
+                transform->SetEulerAngles(rot);
                 changed = true;
             }
 
@@ -1257,8 +1395,10 @@ void ModuleEditor::RenderInspectorPanel() {
             }
             ImGui::EndDisabled();
 
-            glm::vec3 worldPos, worldRot, worldScl;
-            ComponentTransform::Decompose(transform->GetGlobalMatrix(), worldPos, worldRot, worldScl);
+            glm::vec3 worldPos, worldScl;
+            glm::quat worldQuat;
+            ComponentTransform::Decompose(transform->GetGlobalMatrix(), worldPos, worldQuat, worldScl);
+            glm::vec3 worldRot = ComponentTransform::QuatToEuler(worldQuat);
             ImGui::Spacing();
             ImGui::TextDisabled("Global (mundo, solo lectura)");
             ImGui::BeginDisabled();
@@ -1278,7 +1418,7 @@ void ModuleEditor::RenderInspectorPanel() {
     // 
     ComponentMesh* meshComp = selected->GetComponent<ComponentMesh>();
     if (meshComp) {
-        if (ImGui::CollapsingHeader("Mesh", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (DrawComponentHeader("Mesh", meshComp)) {
             // Drag & Drop Slot for Mesh
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.24f, 0.34f, 1.0f));
             std::string meshSlotLabel = std::format("Slot Malla: {}  [Arrastra Malla aqui]##MeshDropSlot",
@@ -1438,7 +1578,7 @@ void ModuleEditor::RenderInspectorPanel() {
   
     ComponentTexture* texComp = selected->GetComponent<ComponentTexture>();
     if (texComp) {
-        if (ImGui::CollapsingHeader("Texture", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (DrawComponentHeader("Texture", texComp)) {
             const std::string& path = texComp->GetPath();
 
             // Drag & Drop Slot for Texture
@@ -1594,8 +1734,7 @@ void ModuleEditor::RenderInspectorPanel() {
     // ================= 3. CAMERA COMPONENT =================
     CameraComponent* camComp = selected->GetComponent<CameraComponent>();
     if (camComp) {
-        bool openCameraHeader = true;
-        if (ImGui::CollapsingHeader("Camera (Frustum Matematico)", &openCameraHeader, ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (DrawComponentHeader("Camera (Frustum Matematico)", camComp)) {
             bool isActiveCam = (App->render && App->render->GetActiveCamera() == camComp);
 
             // 1. Active Camera Selection
@@ -1751,38 +1890,28 @@ void ModuleEditor::RenderInspectorPanel() {
             ImGui::Spacing();
             ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Herramientas de Alineacion:");
             if (ImGui::Button("Alinear con Camara del Editor")) {
-                if (App && App->camera && selected->GetTransform()) {
-                    selected->GetTransform()->SetPosition(App->camera->position);
-                    glm::vec3 fwd = glm::normalize(App->camera->target - App->camera->position);
-                    float pitch = glm::degrees(std::asin(std::clamp(fwd.y, -1.0f, 1.0f)));
-                    float yaw = glm::degrees(std::atan2(fwd.x, -fwd.z));
-                    selected->GetTransform()->SetRotation(pitch, yaw, 0.0f);
+                if (App && App->camera && App->camera->GetCamera() && selected->GetTransform()) {
+                    // Copia la matriz de mundo de la camara del editor como matriz local
+                    // respecto al padre del objeto seleccionado
+                    const glm::mat4& editorWorld = App->camera->GetCamera()->GetOwner()->GetTransform()->GetGlobalMatrix();
+                    GameObject* parent = selected->GetParent();
+                    const glm::mat4 parentWorld = (parent && parent->GetTransform()) ? parent->GetTransform()->GetGlobalMatrix() : glm::mat4(1.0f);
+                    selected->GetTransform()->SetLocalMatrix(glm::inverse(parentWorld) * editorWorld);
                 }
             }
             ImGui::SameLine();
             if (ImGui::Button("Copiar a Camara del Editor")) {
-                if (App && App->camera && selected->GetTransform()) {
-                    glm::vec3 pos = selected->GetTransform()->GetGlobalPosition();
-                    glm::vec3 fwd = selected->GetTransform()->GetForward();
-                    App->camera->position = pos;
-                    App->camera->target = pos + fwd * App->camera->distance;
-                    App->camera->fov = camComp->GetFOV();
-                    App->camera->nearPlane = camComp->GetNearPlane();
-                    App->camera->farPlane = camComp->GetFarPlane();
+                if (App && App->camera && App->camera->GetCamera() && selected->GetTransform()) {
+                    const glm::vec3 pos = selected->GetTransform()->GetGlobalPosition();
+                    const glm::vec3 fwd = selected->GetTransform()->GetForward();
+                    App->camera->SetLookAt(pos, pos + fwd * App->camera->GetDistance());
+                    CameraComponent* editorCam = App->camera->GetCamera();
+                    editorCam->SetFOV(camComp->GetFOV());
+                    editorCam->SetNearPlane(camComp->GetNearPlane());
+                    editorCam->SetFarPlane(camComp->GetFarPlane());
                 }
             }
 
-            ImGui::Spacing();
-            if (ImGui::Button("Eliminar CameraComponent")) {
-                openCameraHeader = false;
-            }
-        }
-
-        if (!openCameraHeader) {
-            if (App && App->render && App->render->GetActiveCamera() == camComp) {
-                App->render->SetUseEditorCamera();
-            }
-            selected->RemoveComponent<CameraComponent>();
         }
     }
 
@@ -1974,14 +2103,14 @@ void ModuleEditor::RenderConfigurationPanel() {
 
                         ImGui::Spacing();
                         ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "Estadísticas de Culling:");
-                        ImGui::BulletText("Mallas Totales:      %d", App->render->totalMeshes);
-                        ImGui::BulletText("Mallas Renderizadas: %d", App->render->renderedMeshes);
-                        ImGui::BulletText("Mallas Descartadas:  %d (%.1f%% culled)", App->render->culledMeshes, App->render->cullingPercentage);
+                        ImGui::BulletText("Mallas Totales:      %d", App->render->GetTotalMeshes());
+                        ImGui::BulletText("Mallas Renderizadas: %d", App->render->GetRenderedMeshes());
+                        ImGui::BulletText("Mallas Descartadas:  %d (%.1f%% culled)", App->render->GetCulledMeshes(), App->render->GetCullingPercentage());
                         ImGui::BulletText("Tests Frustum-AABB:  %zu (Nodos: %zu, Objetos: %zu) | %.3f ms",
-                                          App->render->frustumTotalTests,
-                                          App->render->frustumNodeTests,
-                                          App->render->frustumObjectTests,
-                                          App->render->frustumCullingTimeMs);
+                                          App->render->GetFrustumTotalTests(),
+                                          App->render->GetFrustumNodeTests(),
+                                          App->render->GetFrustumObjectTests(),
+                                          App->render->GetFrustumCullingTimeMs());
                     }
 
                     ImGui::Spacing();
@@ -1991,35 +2120,54 @@ void ModuleEditor::RenderConfigurationPanel() {
                     ImGui::Checkbox("Mostrar todos los AABB (Globales)", &App->render->showAllAABBs);
                     ImGui::Checkbox("Mostrar todos los OBB (Orientados)", &App->render->showAllOBBs);
 
-                    ImGui::DragFloat3("Posición Global", &App->render->modelPosition.x, 0.05f);
-                    ImGui::DragFloat3("Rotación Global", &App->render->modelRotation.x, 1.0f, -360.0f, 360.0f);
-                    ImGui::DragFloat3("Escala Global", &App->render->modelScale.x, 0.05f, 0.01f, 10.0f);
-
-                    if (ImGui::Button("Resetear Transform Global")) {
-                        App->render->modelPosition = glm::vec3(0.0f);
-                        App->render->modelRotation = glm::vec3(0.0f);
-                        App->render->modelScale = glm::vec3(1.0f);
-                    }
-
-                    ImGui::Spacing();
-                    ImGui::Checkbox("Auto-Rotar Escena", &App->render->autoRotate);
-                    if (App->render->autoRotate) {
-                        ImGui::SliderFloat("Velocidad de Rotación", &App->render->rotationSpeed, 5.0f, 180.0f, "%.1f deg/s");
-                        ImGui::DragFloat3("Eje de Rotación (X, Y, Z)", &App->render->autoRotateAxis.x, 0.1f, -1.0f, 1.0f);
-                    }
-
-                    if (App->camera) {
+                    if (App->camera && App->camera->GetCamera()) {
+                        CameraComponent* editorCam = App->camera->GetCamera();
                         ImGui::Spacing();
-                        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Parámetros de Cámara:");
+                        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Parámetros de Cámara del Editor:");
                         ImGui::Separator();
-                        ImGui::SliderFloat("Campo de Visión (FOV)", &App->camera->fov, 30.0f, 120.0f, "%.1f deg");
-                        ImGui::SliderFloat("Plano Cercano (Near)", &App->camera->nearPlane, 0.01f, 10.0f, "%.2f");
-                        ImGui::SliderFloat("Plano Lejano (Far)", &App->camera->farPlane, 1.0f, 5000.0f, "%.1f");
+                        float fov = editorCam->GetFOV();
+                        if (ImGui::SliderFloat("Campo de Visión (FOV)", &fov, 30.0f, 120.0f, "%.1f deg")) {
+                            editorCam->SetFOV(fov);
+                        }
+                        float nearP = editorCam->GetNearPlane();
+                        if (ImGui::SliderFloat("Plano Cercano (Near)", &nearP, 0.01f, 10.0f, "%.2f")) {
+                            editorCam->SetNearPlane(nearP);
+                        }
+                        float farP = editorCam->GetFarPlane();
+                        if (ImGui::SliderFloat("Plano Lejano (Far)", &farP, 1.0f, 5000.0f, "%.1f")) {
+                            editorCam->SetFarPlane(farP);
+                        }
                         if (ImGui::Button("Resetear Cámara")) {
                             App->camera->Reset();
                         }
                     }
                 }
+                ImGui::EndTabItem();
+            }
+
+            // ================= PESTAÑA: TIME =================
+            if (ImGui::BeginTabItem("Time")) {
+                ModuleScene* scene = App->scene;
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Reloj de Juego (solo avanza en Play):");
+                ImGui::Separator();
+                float scale = scene->GetTimeScale();
+                if (ImGui::SliderFloat("Time Scale", &scale, ModuleScene::MIN_TIME_SCALE, ModuleScene::MAX_TIME_SCALE, "%.2fx")) {
+                    scene->SetTimeScale(scale);
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("1x")) scene->SetTimeScale(1.0f);
+                ImGui::BulletText("Estado:        %s", scene->IsPaused() ? "Pausa" : (scene->IsInPlayMode() ? "Play" : "Edicion (parado)"));
+                ImGui::BulletText("Frame Count:   %llu", static_cast<unsigned long long>(scene->GetGameFrameCount()));
+                ImGui::BulletText("Game Time:     %.3f s", scene->GetGameTime());
+                ImGui::BulletText("Game dt:       %.4f s", scene->GetGameDeltaTime());
+
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Reloj Real (desde el arranque del motor):");
+                ImGui::Separator();
+                ImGui::BulletText("Frame Count:   %llu", static_cast<unsigned long long>(scene->GetRealFrameCount()));
+                ImGui::BulletText("Real Time:     %.3f s", scene->GetRealTimeSinceStartup());
+                ImGui::BulletText("Real dt:       %.4f s", scene->GetRealDeltaTime());
                 ImGui::EndTabItem();
             }
 
@@ -2180,23 +2328,20 @@ void ModuleEditor::RenderConfigurationPanel() {
                         App->render->textureEnabled = true;
                     }
 
-                    if (App->modelLoader) {
-                        ImGui::Spacing();
-                        bool flip = App->modelLoader->GetFlipUVs();
-                        if (ImGui::Checkbox("Invertir Coordenadas UV / V (Flip UVs)", &flip)) {
-                            App->modelLoader->SetFlipUVs(flip);
-                        }
-                    }
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("Flip UVs y demas opciones de importacion: en el .meta de cada asset (Inspector > Texture o ventana Import Settings).");
 
                     ImGui::Spacing();
-                    ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Información de la Textura Activa:");
+                    ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Textura del Objeto Seleccionado:");
                     ImGui::Separator();
 
                     std::shared_ptr<Texture> previewTex = nullptr;
                     if (App->render->textureMode == ModuleRender::TextureMode::Checkerboard) {
                         previewTex = TextureLoader::GetCheckerboardTexture();
-                    } else if (App->render->activeTexture && App->render->activeTexture->IsValid()) {
-                        previewTex = App->render->activeTexture;
+                    } else if (GameObject* sel = App->GetSelectedGameObject()) {
+                        if (auto* tc = sel->GetComponent<ComponentTexture>()) {
+                            previewTex = tc->GetTextureShared();
+                        }
                     }
 
                     if (previewTex && previewTex->IsValid()) {
@@ -2219,14 +2364,7 @@ void ModuleEditor::RenderConfigurationPanel() {
                         ImGui::Image((ImTextureID)(intptr_t)previewTex->GetID(), thumbSize, ImVec2(0, 1), ImVec2(1, 0),
                                      ImVec4(1, 1, 1, 1), ImVec4(0.35f, 0.75f, 1.0f, 0.6f));
                     } else {
-                        ImGui::TextDisabled("(No hay textura difusa activa)");
-                    }
-
-                    ImGui::Spacing();
-                    if (ImGui::Button("Cargar test_cube.obj de prueba")) {
-                        if (App->modelLoader) {
-                            App->modelLoader->LoadModel("Assets/test_cube.obj");
-                        }
+                        ImGui::TextDisabled("(El objeto seleccionado no tiene textura)");
                     }
                 }
                 ImGui::EndTabItem();
@@ -2279,8 +2417,8 @@ void ModuleEditor::RenderConfigurationPanel() {
                             std::uniform_real_distribution<float> distScale(0.6f, 2.2f);
                             if (GameObject* cube = CreatePrimitiveObject("StaticBox", Castor::ProceduralPrimitiveKind::CubeIndexed, App->GetRootGameObject())) {
                                 if (auto* t = cube->GetTransform()) {
-                                    t->SetPosition(distXZ(rng), distY(rng), distXZ(rng));
-                                    t->SetScale(distScale(rng));
+                                    t->SetPosition(glm::vec3(distXZ(rng), distY(rng), distXZ(rng)));
+                                    t->SetScale(glm::vec3(distScale(rng)));
                                 }
                                 cube->SetStatic(true, false);
                             }
@@ -2309,18 +2447,18 @@ void ModuleEditor::RenderConfigurationPanel() {
                             ImGui::Spacing();
                             ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "Rendimiento y Tests de Colisión (Frustum):");
                             ImGui::BulletText("Mallas Totales:       %d (Static en Octree: %zu)",
-                                              App->render->totalMeshes, App->scene->GetStaticMeshCount());
-                            ImGui::BulletText("Mallas Renderizadas:  %d", App->render->renderedMeshes);
-                            ImGui::BulletText("Mallas Descartadas:   %d (%.1f%% culled)", App->render->culledMeshes, App->render->cullingPercentage);
+                                              App->render->GetTotalMeshes(), App->scene->GetStaticMeshCount());
+                            ImGui::BulletText("Mallas Renderizadas:  %d", App->render->GetRenderedMeshes());
+                            ImGui::BulletText("Mallas Descartadas:   %d (%.1f%% culled)", App->render->GetCulledMeshes(), App->render->GetCullingPercentage());
                             ImGui::BulletText("Tests Frustum-AABB:   %zu (Nodos: %zu + Objetos: %zu) en %.3f ms",
-                                              App->render->frustumTotalTests,
-                                              App->render->frustumNodeTests,
-                                              App->render->frustumObjectTests,
-                                              App->render->frustumCullingTimeMs);
-                            if (App->render->totalMeshes > 0 && App->scene->useOctree && App->render->useOctree && octree->GetObjectCount() > 0) {
-                                float gain = (1.0f - static_cast<float>(App->render->frustumTotalTests) / static_cast<float>(App->render->totalMeshes)) * 100.0f;
+                                              App->render->GetFrustumTotalTests(),
+                                              App->render->GetFrustumNodeTests(),
+                                              App->render->GetFrustumObjectTests(),
+                                              App->render->GetFrustumCullingTimeMs());
+                            if (App->render->GetTotalMeshes() > 0 && App->scene->useOctree && App->render->useOctree && octree->GetObjectCount() > 0) {
+                                float gain = (1.0f - static_cast<float>(App->render->GetFrustumTotalTests()) / static_cast<float>(App->render->GetTotalMeshes())) * 100.0f;
                                 ImGui::BulletText("Comparativa vs Fuerza Bruta (%d tests): %.1f%% %s",
-                                                  App->render->totalMeshes,
+                                                  App->render->GetTotalMeshes(),
                                                   std::abs(gain),
                                                   gain >= 0.0f ? "menos tests" : "overhead (pocos objetos)");
                             }
@@ -2472,12 +2610,12 @@ void ModuleEditor::RenderConfigurationPanel() {
 
                         ImGui::Spacing();
                         ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "Métricas de Descarte (Culling Stats):");
-                        ImGui::BulletText("Mallas Totales:      %d", App->render->totalMeshes);
-                        ImGui::BulletText("Mallas Renderizadas: %d", App->render->renderedMeshes);
-                        ImGui::BulletText("Mallas Descartadas:  %d", App->render->culledMeshes);
-                        float frac = (App->render->totalMeshes > 0) ? (static_cast<float>(App->render->culledMeshes) / static_cast<float>(App->render->totalMeshes)) : 0.0f;
+                        ImGui::BulletText("Mallas Totales:      %d", App->render->GetTotalMeshes());
+                        ImGui::BulletText("Mallas Renderizadas: %d", App->render->GetRenderedMeshes());
+                        ImGui::BulletText("Mallas Descartadas:  %d", App->render->GetCulledMeshes());
+                        float frac = (App->render->GetTotalMeshes() > 0) ? (static_cast<float>(App->render->GetCulledMeshes()) / static_cast<float>(App->render->GetTotalMeshes())) : 0.0f;
                         char overlayBuf[32];
-                        snprintf(overlayBuf, sizeof(overlayBuf), "%.1f%% Descarte", App->render->cullingPercentage);
+                        snprintf(overlayBuf, sizeof(overlayBuf), "%.1f%% Descarte", App->render->GetCullingPercentage());
                         ImGui::ProgressBar(frac, ImVec2(0.0f, 0.0f), overlayBuf);
                     }
                 }
@@ -3275,8 +3413,7 @@ void ModuleEditor::RenderConsolePanel() {
     ImGui::Separator();
     ImGui::BeginChild("LogScrollRegion", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
 
-    auto logs = Logger::Get().GetLogs();
-    for (const auto& msg : logs) {
+    for (const std::string& msg : Logger::Get().GetLogs()) {
         if (msg.find("[Error") != std::string::npos || msg.find("Failed") != std::string::npos) {
             ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", msg.c_str());
         } else if (msg.find("Warning") != std::string::npos) {
@@ -3332,7 +3469,7 @@ GameObject* ModuleEditor::CreatePrimitiveObject(const std::string& name, Castor:
             App->scene->InsertGameObject(newGO);
         }
         App->SetSelectedGameObject(newGO);
-        LOG("[Scene] Instantiated primitive '{}' (ID: {})", name, newGO->GetID());
+        LOG("[Scene] Instantiated primitive '{}' (UID: {})", name, Castor::UUID::ToHexString(newGO->GetUID()));
     }
     return newGO;
 }
@@ -3361,7 +3498,7 @@ GameObject* ModuleEditor::CreatePrimitiveObject(const std::string& name, std::sh
             App->scene->InsertGameObject(newGO);
         }
         App->SetSelectedGameObject(newGO);
-        LOG("[Scene] Instantiated primitive '{}' (ID: {})", name, newGO->GetID());
+        LOG("[Scene] Instantiated primitive '{}' (UID: {})", name, Castor::UUID::ToHexString(newGO->GetUID()));
     }
     return newGO;
 }
@@ -3412,22 +3549,16 @@ void ModuleEditor::RenderResourcesPanel() {
         App->resources->UnloadUnusedResources();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Test: 10 Cubos Compartidos")) {
+    // Demostracion del conteo de referencias: 10 GameObjects comparten un unico ResourceMesh
+    if (ImGui::Button("Demo: 10 Cubos Compartidos")) {
         GameObject* root = App->GetRootGameObject();
         if (root) {
-            GameObject* groupGO = root->CreateChild("Test_10_Cubos_Compartidos");
+            GameObject* groupGO = root->CreateChild("Demo_10_Cubos_Compartidos");
             auto sharedMesh = App->resources->GetOrCreateProceduralMesh(Castor::ProceduralPrimitiveKind::CubeIndexed);
-            std::shared_ptr<Castor::ResourceTexture> sharedTex = nullptr;
-            if (std::filesystem::exists("Assets/Baker_house.png")) {
-                sharedTex = App->resources->GetOrLoadTexture("Assets/Baker_house.png");
-            }
             for (int idx = 0; idx < 10; ++idx) {
                 GameObject* cube = groupGO->CreateChild(std::format("SharedCube_{}", idx + 1));
-                cube->GetTransform()->SetPosition((idx - 4.5f) * 1.5f, 0.5f, -4.0f);
+                cube->GetTransform()->SetPosition(glm::vec3((idx - 4.5f) * 1.5f, 0.5f, -4.0f));
                 cube->AddComponent<ComponentMesh>(sharedMesh);
-                if (sharedTex) {
-                    cube->AddComponent<ComponentTexture>(sharedTex);
-                }
             }
             if (App->scene) {
                 App->scene->RebuildOctree();

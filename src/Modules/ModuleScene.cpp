@@ -158,9 +158,44 @@ void ModuleScene::QueueDestroy(GameObject* go) {
     pendingDestroys.push_back(go);
 }
 
+void ModuleScene::QueueRemoveComponent(Component* component) {
+    // El Transform es obligatorio: todo GameObject tiene uno
+    if (!component || component->GetType() == ComponentType::Transform) return;
+    if (std::find(pendingComponentRemovals.begin(), pendingComponentRemovals.end(), component) == pendingComponentRemovals.end()) {
+        pendingComponentRemovals.push_back(component);
+    }
+}
+
+void ModuleScene::QueueMoveAmongSiblings(GameObject* go, int offset) {
+    if (!go || go == rootGameObject.get() || offset == 0) return;
+    pendingMoves.push_back({ go, offset });
+}
+
 void ModuleScene::ProcessDeferredActions() {
-    // 1. Process pending reparent operations
     bool staticAffected = false;
+
+    // 1. Quitar componentes (antes de borrar GameObjects: el componente podria ser de uno de ellos)
+    for (Component* comp : pendingComponentRemovals) {
+        GameObject* owner = comp->GetOwner();
+        if (!owner) continue;
+        if (comp->GetType() == ComponentType::Mesh) {
+            // Sin malla deja de ser geometria: fuera del Octree
+            if (octree) octree->Remove(owner);
+            if (owner->IsStatic()) staticAffected = true;
+        }
+        owner->RemoveComponent(comp);
+    }
+    pendingComponentRemovals.clear();
+
+    // 2. Reordenar hermanos
+    for (const auto& req : pendingMoves) {
+        if (req.go && req.go->GetParent()) {
+            req.go->GetParent()->MoveChild(req.go, req.offset);
+        }
+    }
+    pendingMoves.clear();
+
+    // 3. Reemparentar
     for (const auto& req : pendingReparents) {
         if (req.child) {
             if (req.child->IsStaticInHierarchy() || req.child->HasStaticDescendant()) {
@@ -171,7 +206,7 @@ void ModuleScene::ProcessDeferredActions() {
     }
     pendingReparents.clear();
 
-    // 2. Process pending destroy operations
+    // 4. Destruir GameObjects
     // Quitar duplicados e hijos de otro objeto en cola para no borrar memoria ya liberada
     std::vector<GameObject*> toDestroy;
     for (GameObject* go : pendingDestroys) {
@@ -401,7 +436,7 @@ GameObject* ModuleScene::CastRay(const Ray& ray, float& outHitDist, bool testTri
         }
 
         auto* meshComp = item.go->GetComponent<ComponentMesh>();
-        if (!meshComp) continue;
+        if (!meshComp || !meshComp->IsActive()) continue;
 
         ++lastRayMeshTests;
         float hitDist = 0.0f;
@@ -521,12 +556,12 @@ void ModuleScene::ResetSceneReferences() {
     hasLastRay = false;
     pendingReparents.clear();
     pendingDestroys.clear();
+    pendingComponentRemovals.clear();
+    pendingMoves.clear();
 
     if (App && App->render) {
         App->render->SetUseEditorCamera();
-    }
-    if (App && App->modelLoader) {
-        App->modelLoader->ForgetSceneObjects();
+        App->render->SetCullingCamera(nullptr);
     }
     if (octree) {
         octree->Clear();
@@ -614,28 +649,20 @@ void ModuleScene::LoadStartupScene() {
         assetsDir = App->resources->GetAssetsDirectory();
     }
     const std::string modelPath = FindModelAsset(assetsDir, STARTUP_SCENE_NAME);
-    if (!modelPath.empty() && App && App->modelLoader) {
-        LOG("[Scene] Startup scene not found, importing '{}'", modelPath);
-        if (App->modelLoader->LoadModel(modelPath)) {
-            // El entorno no se mueve: Static para que entre en el Octree (culling y picking)
-            if (GameObject* streetGO = App->modelLoader->GetModelGameObject()) {
-                isBulkLoading = true;
-                streetGO->SetStatic(true, true);
-                isBulkLoading = false;
-            }
-            RebuildOctree();
-            SaveScene(scenePath);
-            FocusEditorCameraOnScene();
-            return;
-        }
+    if (modelPath.empty()) {
+        LOG("[Scene] Warning: no '{}' model in '{}'. Starting with an empty scene.", STARTUP_SCENE_NAME, assetsDir);
+        return;
     }
 
-    // 3. Sin StreetEnvironment: comportamiento anterior (BakerHouse)
-    LOG("[Scene] Warning: '{}' not found in '{}'. Loading default model instead.", STARTUP_SCENE_NAME, assetsDir);
-    const std::string fallbackModel = "Assets/BakerHouse.fbx";
-    if (std::filesystem::exists(fallbackModel, ec) && App && App->modelLoader) {
-        App->modelLoader->LoadModel(fallbackModel);
+    LOG("[Scene] Startup scene not found, importing '{}'", modelPath);
+    if (GameObject* streetGO = App->modelLoader->LoadModel(modelPath)) {
+        // El entorno no se mueve: Static para que entre en el Octree (culling y picking)
+        isBulkLoading = true;
+        streetGO->SetStatic(true, true);
+        isBulkLoading = false;
         RebuildOctree();
+        SaveScene(scenePath);
+        FocusEditorCameraOnScene();
     }
 }
 
@@ -650,33 +677,6 @@ void ModuleScene::FocusEditorCameraOnScene() {
 // -------------------------------------------------------------------------
 // Simulation state (Play / Pause / Step / Stop)
 // -------------------------------------------------------------------------
-namespace {
-    // Ruta de indices desde el root hasta go (para recuperar seleccion/camara tras restaurar)
-    std::vector<size_t> GetIndexPath(const GameObject* go, const GameObject* root) {
-        std::vector<size_t> path;
-        for (const GameObject* node = go; node && node != root; node = node->GetParent()) {
-            const GameObject* parent = node->GetParent();
-            if (!parent) return {};
-            const auto& siblings = parent->GetChildren();
-            size_t index = 0;
-            while (index < siblings.size() && siblings[index].get() != node) ++index;
-            if (index == siblings.size()) return {};
-            path.push_back(index);
-        }
-        std::reverse(path.begin(), path.end());
-        return path;
-    }
-
-    GameObject* FindByIndexPath(GameObject* root, const std::vector<size_t>& path) {
-        GameObject* node = root;
-        for (size_t index : path) {
-            if (!node || index >= node->GetChildCount()) return nullptr;
-            node = node->GetChild(index);
-        }
-        return node;
-    }
-}
-
 void ModuleScene::Play() {
     pendingPlayRequest = (playState == PlayState::Paused) ? PlayRequest::Resume : PlayRequest::Play;
 }
@@ -706,10 +706,26 @@ void ModuleScene::UpdateRealDeltaTime() {
         realDeltaTime = 0.0f;
     } else {
         realDeltaTime = static_cast<float>(now - lastFrameTicks) / 1'000'000.0f;
-        // Evitar saltos enormes tras un breakpoint o una carga larga
+        // El tiempo real si cuenta entero; el dt que llega al juego se limita para
+        // evitar saltos enormes tras un breakpoint o una carga larga
+        realTimeSinceStartup += realDeltaTime;
         if (realDeltaTime > 0.25f) realDeltaTime = 0.25f;
     }
     lastFrameTicks = now;
+    ++realFrameCount;
+}
+
+void ModuleScene::SetTimeScale(float scale) {
+    timeScale = std::clamp(scale, MIN_TIME_SCALE, MAX_TIME_SCALE);
+}
+
+GameObject* ModuleScene::FindByUID(GameObject* node, uint64_t uid) const {
+    if (!node || uid == Castor::INVALID_UID) return nullptr;
+    if (node->GetUID() == uid) return node;
+    for (const auto& child : node->GetChildren()) {
+        if (GameObject* found = FindByUID(child.get(), uid)) return found;
+    }
+    return nullptr;
 }
 
 void ModuleScene::ProcessPlayRequest() {
@@ -778,11 +794,13 @@ void ModuleScene::EnterPlayMode() {
 }
 
 void ModuleScene::ExitPlayMode() {
-    const bool restored = RestorePlaySnapshot();
-
+    // Salir de Play ANTES de restaurar: en Play los transforms de los objetos Static estan
+    // bloqueados y la escena restaurada perderia sus posiciones/rotaciones
     playState = PlayState::Stopped;
     stepRequested = false;
     gameDeltaTime = 0.0f;
+
+    const bool restored = RestorePlaySnapshot();
     playSnapshot.clear();
 
     if (restored) {
@@ -805,14 +823,11 @@ bool ModuleScene::RestorePlaySnapshot() {
     }
     if (snapshot.empty()) return false;
 
-    // Recordar seleccion y camara activa para recuperarlas tras restaurar
-    const std::vector<size_t> selectedPath = selectedGameObject
-        ? GetIndexPath(selectedGameObject, rootGameObject.get()) : std::vector<size_t>{};
-    std::vector<size_t> cameraPath;
-    bool hadActiveCamera = false;
-    if (App && App->render && App->render->GetActiveCamera() && App->render->GetActiveCamera()->GetOwner()) {
-        cameraPath = GetIndexPath(App->render->GetActiveCamera()->GetOwner(), rootGameObject.get());
-        hadActiveCamera = !cameraPath.empty();
+    // Recordar seleccion y camara activa (por UID, que se guarda en la escena) para recuperarlas
+    const Castor::UID selectedUID = selectedGameObject ? selectedGameObject->GetUID() : Castor::INVALID_UID;
+    Castor::UID cameraUID = Castor::INVALID_UID;
+    if (App->render->GetActiveCamera() && App->render->GetActiveCamera()->GetOwner()) {
+        cameraUID = App->render->GetActiveCamera()->GetOwner()->GetUID();
     }
 
     // Mantener vivos los objetos actuales hasta reconstruir la escena: asi los recursos
@@ -831,14 +846,10 @@ bool ModuleScene::RestorePlaySnapshot() {
 
     if (!ok) return false;
 
-    if (!selectedPath.empty()) {
-        selectedGameObject = FindByIndexPath(rootGameObject.get(), selectedPath);
-    }
-    if (hadActiveCamera && App && App->render) {
-        if (GameObject* camGO = FindByIndexPath(rootGameObject.get(), cameraPath)) {
-            if (auto* cam = camGO->GetComponent<CameraComponent>()) {
-                App->render->SetActiveCamera(cam);
-            }
+    selectedGameObject = FindByUID(rootGameObject.get(), selectedUID);
+    if (GameObject* camGO = FindByUID(rootGameObject.get(), cameraUID)) {
+        if (auto* cam = camGO->GetComponent<CameraComponent>()) {
+            App->render->SetActiveCamera(cam);
         }
     }
     return true;

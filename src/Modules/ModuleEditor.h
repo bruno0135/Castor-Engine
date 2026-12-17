@@ -1,10 +1,10 @@
 #pragma once
 
 #include "Core/Module.h"
-#include <imgui.h>
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <vector>
 #include "Resources/ResourceMesh.h"
 #include "Resources/AssetMeta.h"
 
@@ -21,10 +21,14 @@ public:
     UpdateStatus PostUpdate() override;
     bool CleanUp() override;
 
-    const std::string& GetCurrentAssetsDir() const { return currentAssetsDir; }
     void SelectAssetInBrowser(const std::string& assetPath, bool openAssetsPanel = true);
 
 private:
+    // Archivos soltados desde el explorador de Windows: se copian a la carpeta actual de
+    // Assets y se importan. Si es una sola textura y hay un GameObject seleccionado,
+    // ademas se le aplica (igual que al arrastrarla desde la ventana Assets).
+    void ImportExternalFiles(const std::vector<std::string>& files);
+
     void RenderDockspace();
     void RenderViewportPanel();
     void RenderHierarchyPanel();
