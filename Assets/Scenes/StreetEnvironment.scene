@@ -2167,6 +2167,58 @@
           "libraryFile": "Library/Textures/6DD5A7F55E4D3C4A.ctex"
         }
       ]
+    },
+    {
+      "uid": "2B8888E8F0AEE3B8",
+      "parentUID": "29E27DA57352C7FF",
+      "name": "Main Camera",
+      "active": true,
+      "static": false,
+      "components": [
+        {
+          "type": "Transform",
+          "active": true,
+          "position": [
+            0.0,
+            6.0,
+            45.0
+          ],
+          "rotation": [
+            -0.08715574443340302,
+            0.0,
+            0.0,
+            0.9961947202682495
+          ],
+          "eulerDegrees": [
+            -10.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "type": "Camera",
+          "active": true,
+          "fov": 60.0,
+          "near": 0.10000000149011612,
+          "far": 60.0,
+          "aspectRatio": 1.7777777910232544,
+          "orthographic": false,
+          "orthoSize": 10.0,
+          "matchViewportAspectRatio": true,
+          "showFrustum": true,
+          "frustumColor": [
+            1.0,
+            0.8500000238418579,
+            0.20000000298023224,
+            1.0
+          ]
+        }
+      ]
     }
   ]
 }

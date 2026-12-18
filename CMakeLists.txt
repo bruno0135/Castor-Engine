@@ -57,7 +57,7 @@ endif()
 
 # Build de entrega: "cmake --build --preset vs2022-package" compila en Release y genera
 # dist/CastorEngine-<version>.zip con la estructura de carpetas de la entrega (ver cmake/PackageRelease.cmake)
-set(CASTOR_VERSION "v2.0" CACHE STRING "Version de la build de entrega (nombre de la carpeta y del zip)")
+set(CASTOR_VERSION "v2.1" CACHE STRING "Version de la build de entrega (nombre de la carpeta y del zip)")
 add_custom_target(package_release
     COMMAND ${CMAKE_COMMAND}
         -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}

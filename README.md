@@ -58,6 +58,15 @@ En esta segunda entrega (**A2 - Editor del motor**) el motor ya no depende de lo
 | **Cambiar malla o textura** | Arrastrar una malla o textura desde la ventana *Assets* a las ranuras del componente en el *Inspector*, o soltar una textura desde el explorador de Windows con un objeto seleccionado |
 | **Cámara como componente** | Añadir el componente `Camera` a un GameObject y editar FOV, near/far, aspect ratio y proyección en el *Inspector* |
 
+### 🎥 Frustum culling con la cámara de la escena
+
+La escena de ejemplo incluye un GameObject **`Main Camera`**. Su frustum se dibuja en amarillo, y desde la cámara del editor solo se ven los objetos que quedan dentro de él: lo que está fuera no se dibuja.
+
+* Selecciona `Main Camera` y muévela o gírala en el *Inspector*: los objetos aparecen al entrar en el frustum y desaparecen al salir.
+* En el componente `Camera`, la casilla *Usar para Frustum Culling en Editor* activa o desactiva este modo. Sin cámara de escena, el culling se hace con la cámara del editor.
+* La pestaña *Configuration* muestra cuántas mallas se dibujan y cuántas se descartan.
+* Se puede crear otra cámara con `GameObject` → `Camera`.
+
 ### ▶️ Simulación (barra superior)
 
 | Acción | Botón | Atajo |
@@ -85,6 +94,8 @@ La pestaña **`Time`** de la ventana *Configuration* muestra los dos relojes: el
   * **Texturas**: filtrado (lineal / nearest), mipmaps, wrapping (repeat / clamp) y flip X / flip Y.
   * **Modelos**: escala global, conversión de ejes (Z-Up ↔ Y-Up), ignorar cámaras, ignorar luces, importar texturas, flip UVs y normales.
 * **Ventana *Resources***: lista los recursos cargados con su UID y el número de referencias vivas. Una malla o textura usada por varios GameObjects solo está una vez en memoria.
+  * Para comprobarlo, arrastra `StreetEnvironment.fbx` varias veces a la escena: el número de recursos no cambia, solo sube la columna *Refs*. Con 10 copias de la calle el motor pasa de unos 175 MB a unos 210 MB de RAM, porque cada copia solo añade sus GameObjects y no vuelve a cargar mallas ni texturas.
+  * El botón `Demo: 10 Cubos Compartidos` crea 10 cubos que comparten una sola malla.
 
 ---
 
@@ -123,6 +134,8 @@ La pestaña **`Time`** de la ventana *Configuration* muestra los dos relojes: el
 cmake --preset vs2022
 cmake --build --preset vs2022-release
 ```
+La primera vez vcpkg descarga y compila todas las dependencias (Assimp, SDL3, DevIL...), lo que puede tardar entre 15 y 20 minutos. Después quedan en su caché y las siguientes compilaciones tardan un par de minutos.
+
 Presets disponibles: `vs2022`, `vs2026` y `ninja` (configuración) y `vs2022-debug`, `vs2022-release`, `vs2026-debug`, `vs2026-release` y `ninja-release` (compilación). Visual Studio también los detecta al abrir la carpeta del repositorio.
 
 El ejecutable queda en `build\<preset>\Release\CastorEngine.exe`. El motor usa la carpeta `Assets/` del directorio de trabajo (al depurar desde Visual Studio, la raíz del repositorio) o, si no existe, la que está junto al ejecutable.
@@ -133,7 +146,7 @@ El zip de la entrega **no se monta a mano**: lo genera CMake con el target `pack
 cmake --preset vs2022
 cmake --build --preset vs2022-package
 ```
-Resultado: `dist/CastorEngine-v2.0.zip` (la versión se cambia con `-DCASTOR_VERSION=v2.1` al configurar). El target ([`cmake/PackageRelease.cmake`](cmake/PackageRelease.cmake)):
+Resultado: `dist/CastorEngine-v2.1.zip` (la versión se cambia con `-DCASTOR_VERSION=v2.2` al configurar). El target ([`cmake/PackageRelease.cmake`](cmake/PackageRelease.cmake)):
 * Se niega a empaquetar si no es **Release**.
 * Monta la estructura pedida: `Castor Engine vX.Y/` con `CastorEngine/` (`.exe`, DLLs y `Assets/`), `README.md`, `LICENCE.md` y `Licences/`.
 * Copia **solo las DLLs que el ejecutable necesita** (recorre sus dependencias), nunca restos de la carpeta de compilación.

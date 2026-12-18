@@ -17,7 +17,7 @@ on:
       version:
         description: "Version de la build (nombre de la carpeta y del tag), p. ej. v2.0"
         required: true
-        default: "v2.0"
+        default: "v2.1"
       publish:
         description: "Publicar la release en GitHub con el zip"
         type: boolean
