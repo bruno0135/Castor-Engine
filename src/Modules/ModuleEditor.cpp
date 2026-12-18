@@ -847,8 +847,8 @@ void ModuleEditor::RenderViewportPanel() {
                         GameObject* hitObj = App->scene ? App->scene->CastRay(worldRay, hitDist, testTriangles) : nullptr;
                         if (hitObj) {
                             App->SetSelectedGameObject(hitObj);
-                            LOG("[Picking] Raycast hit '%s' at distance %.2f m (%s)",
-                                hitObj->GetName().c_str(), hitDist, testTriangles ? "Ray-Triangle" : "Ray-AABB");
+                            LOG("[Picking] Raycast hit '{}' at distance {:.2f} m ({})",
+                                hitObj->GetName(), hitDist, testTriangles ? "Ray-Triangle" : "Ray-AABB");
                         } else {
                             App->SetSelectedGameObject(nullptr);
                         }
@@ -2568,7 +2568,7 @@ void ModuleEditor::RenderConfigurationPanel() {
                             GameObject* hitObj = App->scene ? App->scene->CastRay(testRay, hitDist, testTriangles) : nullptr;
                             if (hitObj) {
                                 App->SetSelectedGameObject(hitObj);
-                                LOG("[DebugDraw] Test Raycast hit '%s' at distance %.2f m", hitObj->GetName().c_str(), hitDist);
+                                LOG("[DebugDraw] Test Raycast hit '{}' at distance {:.2f} m", hitObj->GetName(), hitDist);
                             } else {
                                 LOG("[DebugDraw] Test Raycast did not hit any object");
                             }
